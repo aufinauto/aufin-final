@@ -47,6 +47,8 @@ import {
   PHONE_HREF,
   EMAIL,
   ContactCards,
+  MaintenanceBanner,
+  MAINTENANCE_MODE,
 } from "./components/site/Chrome";
 
 // Code-splitting: tyto části se stáhnou až když jsou skutečně potřeba.
@@ -244,6 +246,7 @@ export default function App() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (MAINTENANCE_MODE) return;
     setIsSubmitting(true);
 
     try {
@@ -446,6 +449,7 @@ export default function App() {
       </Helmet>
 
       <SiteHeader active="splatky" />
+      <MaintenanceBanner />
 
       <main>
         {/* Úvod */}
@@ -801,9 +805,11 @@ export default function App() {
 
                   <ConsentCheckbox id="privacy" />
 
-                  <button type="submit" disabled={isSubmitting} className="btn-primary w-full text-lg">
+                  <button type="submit" disabled={isSubmitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
                     {isSubmitting ? (
                       <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" />
+                    ) : MAINTENANCE_MODE ? (
+                      <>Formulář dočasně nedostupný</>
                     ) : (
                       <>Odeslat poptávku <ChevronRight className="w-5 h-5" /></>
                     )}

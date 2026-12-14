@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Banknote, Car, ChevronRight, KeyRound, Mail, Menu, MessageCircle, Phone, X, type LucideIcon } from "lucide-react";
-import { IS_PREVIEW } from "../../lib/siteEnv";
+import { IS_PREVIEW, MAINTENANCE_MODE } from "../../lib/siteEnv";
 import { OPEN_COOKIE_SETTINGS } from "./CookieBanner";
 
 export const PHONE_DISPLAY = "+420 731 562 211";
@@ -403,3 +403,16 @@ export function SubmitSuccess({ preview, onReset, children }: { preview: boolean
 
 /** Chybová hláška s náhradním kontaktem. */
 export const SUBMIT_ERROR = `Omlouváme se, poptávku se nepodařilo odeslat. Kontaktujte nás prosím přímo na ${PHONE_DISPLAY} nebo ${EMAIL}.`;
+
+/** Re-export pro pohodlný import z jednoho místa. */
+export { MAINTENANCE_MODE };
+
+/** Banner zobrazovaný při maintenance režimu – vložit těsně pod <SiteHeader>. */
+export function MaintenanceBanner() {
+  if (!MAINTENANCE_MODE) return null;
+  return (
+    <div className="w-full bg-amber-400 text-black text-center text-sm font-semibold py-3 px-4 leading-snug">
+      Aktuálně upravujeme naši nabídku služeb. Děkujeme za pochopení.
+    </div>
+  );
+}

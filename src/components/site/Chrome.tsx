@@ -356,6 +356,7 @@ export function ContactCards({ waText, trackLabel }: { waText: string; trackLabe
 }
 
 export function WhatsAppButton({ text = "Dobrý den, mám zájem o financování vozu z AUFIN AUTO." }: { text?: string }) {
+  if (MAINTENANCE_MODE) return null;
   return (
     <a
       href={whatsappHref(text)}
@@ -411,8 +412,18 @@ export { MAINTENANCE_MODE };
 export function MaintenanceBanner() {
   if (!MAINTENANCE_MODE) return null;
   return (
-    <div className="w-full bg-amber-400 text-black text-center text-sm font-semibold py-3 px-4 leading-snug">
-      Aktuálně upravujeme naši nabídku služeb. Děkujeme za pochopení.
+    <div data-nosnippet className="w-full bg-amber-400 text-black px-4 py-5 text-center">
+      <p className="font-black text-lg leading-tight">Dočasně mimo provoz</p>
+      <p className="mt-1 text-sm font-medium leading-snug">
+        Momentálně upravujeme naše služby. Příjem nových poptávek je dočasně pozastaven.
+        Děkujeme za pochopení.
+      </p>
+      <p className="mt-2 text-sm">
+        Stávající klienti nás mohou kontaktovat na{" "}
+        <a href={PHONE_HREF} className="font-bold underline underline-offset-2">{PHONE_DISPLAY}</a>
+        {" "}nebo{" "}
+        <a href={`mailto:${EMAIL}`} className="font-bold underline underline-offset-2">{EMAIL}</a>.
+      </p>
     </div>
   );
 }

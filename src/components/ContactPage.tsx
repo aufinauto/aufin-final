@@ -11,7 +11,7 @@ import { Helmet } from "react-helmet-async";
 import { ChevronRight } from "lucide-react";
 import { SITE_URL } from "../lib/siteEnv";
 import { submitLead } from "../lib/leads";
-import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, EMAIL, ContactCards } from "./site/Chrome";
+import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, EMAIL, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
 
 const TITLE = "Kontakt | AUFIN AUTO";
 const DESCRIPTION =
@@ -30,6 +30,7 @@ export default function ContactPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (MAINTENANCE_MODE) return;
     setSubmitting(true);
     try {
       const result = await submitLead({ type: "contact", ...form, car: "", details: { Zdroj: "Stránka Kontakt" } });
@@ -82,6 +83,7 @@ export default function ContactPage() {
       </Helmet>
 
       <SiteHeader active="kontakt" />
+      <MaintenanceBanner />
 
       {/* Krátká stránka – obsah vyplní volnou výšku, aby patička zůstala dole */}
       <main className="flex-1 flex items-center">
@@ -121,8 +123,8 @@ export default function ContactPage() {
 
                   <ConsentCheckbox id="k-privacy" />
 
-                  <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
-                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat zprávu <ChevronRight className="w-5 h-5" /></>}
+                  <button type="submit" disabled={submitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat zprávu <ChevronRight className="w-5 h-5" /></>}
                   </button>
                 </form>
               )}

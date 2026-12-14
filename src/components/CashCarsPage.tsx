@@ -17,7 +17,7 @@ import { submitLead } from "../lib/leads";
 import { formatCzk } from "../lib/installment";
 import { formatKm, saleCarPath } from "../lib/saleCars";
 import type { SaleCar } from "../types";
-import { SiteHeader, SiteFooter, WhatsAppButton, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, EMAIL, ContactCards } from "./site/Chrome";
+import { SiteHeader, SiteFooter, WhatsAppButton, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, EMAIL, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
 
 const TITLE = "Ojetá auta na prodej Praha | AUFIN AUTO";
 const DESCRIPTION =
@@ -87,6 +87,7 @@ export default function CashCarsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (MAINTENANCE_MODE) return;
     setSubmitting(true);
     try {
       const result = await submitLead({
@@ -140,6 +141,7 @@ export default function CashCarsPage() {
       </Helmet>
 
       <SiteHeader active="hotove" />
+      <MaintenanceBanner />
 
       <main>
         <section className="bg-sand">
@@ -289,8 +291,8 @@ export default function CashCarsPage() {
                     Odesláním formuláře berete na vědomí{" "}
                     <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener" className="text-brand-deep underline underline-offset-2">zásady ochrany osobních údajů</a>.
                   </p>
-                  <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
-                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
+                  <button type="submit" disabled={submitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
                   </button>
                 </form>
               )}

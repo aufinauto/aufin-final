@@ -15,7 +15,7 @@ import { submitLead } from "../lib/leads";
 import { formatCzk } from "../lib/installment";
 import { SALE_BASE_PATH, formatKm, saleCarPath, saleCarSlug } from "../lib/saleCars";
 import type { SaleCar } from "../types";
-import { SiteHeader, SiteFooter, WhatsAppButton, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, ContactCards } from "./site/Chrome";
+import { SiteHeader, SiteFooter, WhatsAppButton, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
 
 const EMPTY = { name: "", phone: "", email: "", message: "" };
 
@@ -75,7 +75,7 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!car) return;
+    if (!car || MAINTENANCE_MODE) return;
     setSubmitting(true);
     try {
       const result = await submitLead({
@@ -189,6 +189,7 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
       </Helmet>
 
       <SiteHeader active="hotove" />
+      <MaintenanceBanner />
 
       <main className="flex-1">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 md:pt-10">
@@ -384,8 +385,8 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
                           Odesláním formuláře berete na vědomí{" "}
                           <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener" className="text-brand-deep underline underline-offset-2">zásady ochrany osobních údajů</a>.
                         </p>
-                        <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
-                          {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
+                        <button type="submit" disabled={submitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                          {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
                         </button>
                       </form>
                     )}

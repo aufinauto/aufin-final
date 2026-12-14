@@ -13,7 +13,7 @@ import { ArrowRight, Banknote, Camera, ChevronRight, FileCheck, ImagePlus, Mail,
 import { SITE_URL } from "../lib/siteEnv";
 import { submitLead } from "../lib/leads";
 import { compressImage, dataUrlBytes } from "../lib/images";
-import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, EMAIL, ContactCards } from "./site/Chrome";
+import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, EMAIL, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
 
 const TITLE = "Výkup aut Praha – vykoupíme váš vůz | AUFIN AUTO";
 const DESCRIPTION =
@@ -100,6 +100,7 @@ export default function BuyoutPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (MAINTENANCE_MODE) return;
     setSubmitting(true);
     try {
       const result = await submitLead({
@@ -159,6 +160,7 @@ export default function BuyoutPage() {
       </Helmet>
 
       <SiteHeader active="vykup" />
+      <MaintenanceBanner />
 
       <main>
         <section className="bg-sand">
@@ -291,8 +293,8 @@ export default function BuyoutPage() {
 
                   <ConsentCheckbox id="b-privacy" />
 
-                  <button type="submit" disabled={submitting || processing} className="btn-primary w-full text-lg">
-                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat k nacenění <ChevronRight className="w-5 h-5" /></>}
+                  <button type="submit" disabled={submitting || processing || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
+                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat k nacenění <ChevronRight className="w-5 h-5" /></>}
                   </button>
                 </form>
               )}

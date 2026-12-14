@@ -1,17 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "ALLOW_MISSING_DATA=1 npm run build",
+  "buildCommand": "mkdir -p dist && cp public/maintenance.html dist/index.html",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "/maintenance.html",
-      "status": 503,
-      "headers": { "Retry-After": "604800" }
-    }
-  ],
   "rewrites": [
     {
       "source": "/auto/:slug",

@@ -32,4 +32,4 @@ export const IS_PREVIEW =
  * Maintenance režim – zobrazí banner a deaktivuje formuláře.
  * Pro obnovení plné funkčnosti změň na false a pushni.
  */
-export const MAINTENANCE_MODE = false;
+export const MAINTENANCE_MODE = true;

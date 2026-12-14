@@ -4,6 +4,14 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/maintenance.html",
+      "status": 503,
+      "headers": { "Retry-After": "604800" }
+    }
+  ],
   "rewrites": [
     {
       "source": "/auto/:slug",

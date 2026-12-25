@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Odeslání poptávky ze všech formulářů webu (pronájem, auta k prodeji, výkup, kontakt).
- * Na ostrém webu: uložení do Firestore `inquiries` + EmailJS + Telegram (přes server /api/lead).
- * Kanály jsou na sobě nezávislé – výpadek jednoho (např. vyčerpaný limit databáze)
- * poptávku neztratí. V náhledu (viz siteEnv) se NIC neodesílá.
+ * Na ostrém webu: upozornění na Telegram (přes server /api/lead) + uložení do Firestore `inquiries`
+ * pro administraci. E-mail se neposílá (rozhodnutí majitele 25. 12. 2026).
+ * Cesty jsou na sobě nezávislé – výpadek databáze poptávku neztratí ani nezdrží.
+ * V náhledu (viz siteEnv) se NIC neodesílá.
  */
 
 import { IS_PREVIEW } from "./siteEnv";
@@ -70,26 +71,6 @@ async function saveToDatabase(lead: LeadInput, details: Record<string, string>):
   return `Fotky: ${ok} z ${lead.photos.length} uloženo v administraci`;
 }
 
-async function sendEmail(lead: LeadInput, text: string) {
-  const { default: emailjs } = await import("@emailjs/browser");
-  const label = carLabel(lead.car);
-  await withTimeout(
-    emailjs.send(
-      import.meta.env.VITE_EMAILJS_SERVICE_ID,
-      import.meta.env.VITE_EMAILJS_TEMPLATE_ID,
-      {
-        from_name: lead.name,
-        from_email: lead.email || "(nevyplněn)",
-        phone: lead.phone,
-        car: lead.type === "installment" ? label : `[${LEAD_TYPE_LABELS[lead.type].toUpperCase()}] ${label}`,
-        message: text,
-      },
-      import.meta.env.VITE_EMAILJS_PUBLIC_KEY
-    ),
-    15_000
-  );
-}
-
 /** Upozornění na Telegram – token zná jen server (api/lead.ts). */
 async function notify(lead: LeadInput, text: string) {
   const res = await withTimeout(
@@ -103,6 +84,20 @@ async function notify(lead: LeadInput, text: string) {
   if (!res.ok) throw new Error(`Upozornění se neodeslalo (HTTP ${res.status})`);
 }
 
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Telegram je jediné okamžité upozornění, proto se po výpadku zkusí ještě jednou (u chyb 4xx to nemá smysl). */
+async function notifyWithRetry(lead: LeadInput, text: string) {
+  try {
+    await notify(lead, text);
+  } catch (err) {
+    if (err instanceof Error && /HTTP 4/.test(err.message)) throw err;
+    console.warn("Upozornění se nepodařilo, zkouším znovu.");
+    await sleep(1500);
+    await notify(lead, text);
+  }
+}
+
 /**
  * Vrací `{ preview: true }`, pokud běží náhled a nic se neodeslalo.
  * Výjimku vyhodí jen tehdy, když se poptávku nepodařilo předat žádnou cestou.
@@ -111,7 +106,7 @@ export async function submitLead(lead: LeadInput): Promise<{ preview: boolean }>
   const details = Object.fromEntries(Object.entries({ ...lead.details, ...leadSource() }).filter(([, v]) => v));
 
   if (IS_PREVIEW) {
-    console.info("[NÁHLED] Poptávka NEBYLA odeslána (databáze/e-mail/Telegram vypnuto):", {
+    console.info("[NÁHLED] Poptávka NEBYLA odeslána (databáze/Telegram vypnuto):", {
       ...lead,
       details,
       photos: lead.photos?.map((p) => `${Math.round(p.length / 1024)} kB`),
@@ -120,21 +115,21 @@ export async function submitLead(lead: LeadInput): Promise<{ preview: boolean }>
     return { preview: true };
   }
 
-  let photoNote = "";
-  let saved = false;
-  try {
-    photoNote = await saveToDatabase(lead, details);
-    saved = true;
-  } catch (err) {
-    console.error("Poptávku se nepodařilo uložit do databáze:", err);
-    photoNote = "⚠ Poptávka není v administraci (databáze nedostupná).";
-    if (lead.photos?.length) photoNote += " Fotky si vyžádejte od zákazníka.";
-  }
+  // Na databázi se čeká nejvýš 3 sekundy, aby pomalá odpověď nezdržela upozornění ani zákazníka.
+  const db: { note: string | null } = { note: null };
+  const save = saveToDatabase(lead, details).then(
+    (note) => { db.note = note; return true; },
+    (err) => { console.error("Poptávku se nepodařilo uložit do databáze:", err); return false; }
+  );
+  await Promise.race([save, sleep(3000)]);
+  const dbNote = db.note ?? `⚠ Poptávka možná není v administraci (databáze neodpověděla).${lead.photos?.length ? " Fotky si vyžádejte od zákazníka." : ""}`;
 
-  const text = [...Object.entries(details).map(([k, v]) => `${k}: ${v}`), photoNote, lead.message || "(bez zprávy)"].filter(Boolean).join("\n");
-  const sent = await Promise.allSettled([sendEmail(lead, text), notify(lead, text)]);
-  sent.forEach((r) => r.status === "rejected" && console.error("Kanál poptávky selhal:", r.reason));
-  if (!saved && sent.every((r) => r.status === "rejected")) throw new Error("Poptávku se nepodařilo odeslat.");
+  const text = [...Object.entries(details).map(([k, v]) => `${k}: ${v}`), dbNote, lead.message || "(bez zprávy)"].filter(Boolean).join("\n");
+  const notified = await notifyWithRetry(lead, text).then(
+    () => true,
+    (err) => { console.error("Upozornění na Telegram selhalo:", err); return false; }
+  );
+  if (!notified && !(await save)) throw new Error("Poptávku se nepodařilo odeslat.");
 
   // Úspěšně odeslaný formulář (doporučená událost GA4). Jen typ a vůz, žádné osobní údaje.
   track("generate_lead", { event_category: "lead", lead_type: lead.type, event_label: lead.type === "installment" ? lead.car || "unspecified" : lead.type });

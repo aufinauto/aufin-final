@@ -4,10 +4,11 @@ import { HelmetProvider } from 'react-helmet-async';
 import App from './App.tsx';
 import CookieBanner from './components/site/CookieBanner';
 import { readInlineData } from './lib/siteData';
-import { startAnalytics } from './lib/analytics';
+import { startAnalytics, startVisitCounter } from './lib/analytics';
 import './index.css';
 
 readInlineData();
+startVisitCounter();
 startAnalytics();
 
 const root = document.getElementById('root')!;

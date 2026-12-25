@@ -77,8 +77,7 @@ export default function PrivacyPage() {
             <p>
               Údaje z formuláře jsou ukládány v cloudové databázi Google Firebase (Google Ireland Limited),
               která vystupuje jako zpracovatel. Provoz webu zajišťuje hosting Vercel. Abychom se o poptávce
-              dozvěděli hned, předáváme její obsah službě EmailJS, která nám ji doručí e-mailem, a službě
-              Telegram, přes kterou dostáváme upozornění do telefonu. Pokud nám napíšete přes WhatsApp, řídí se
+              dozvěděli hned, předáváme její obsah službě Telegram, přes kterou dostáváme upozornění do telefonu. Pokud nám napíšete přes WhatsApp, řídí se
               zpracování také podmínkami této služby.
             </p>
             <p className="mt-3">
@@ -100,12 +99,18 @@ export default function PrivacyPage() {
             <h2 className="text-2xl font-bold text-ink mb-3">7. Cookies a analytika</h2>
             <p>
               Google Analytics (Google Ireland Limited) spouštíme jen tehdy, když k tomu dáte souhlas v liště
-              cookies. Bez souhlasu se měření nespustí a žádné analytické cookies se neuloží. Vaši volbu si
+              cookies. Bez souhlasu se nespustí a žádné analytické cookies se neuloží. Vaši volbu si
               pamatujeme v prohlížeči nejdéle 180 dní. Do statistik neposíláme vaše jméno, telefon, e-mail ani
               text zprávy.
             </p>
             <p className="mt-3">
               Souhlas můžete kdykoli změnit nebo odvolat odkazem „Cookies“ v patičce webu.
+            </p>
+            <p className="mt-3">
+              U všech návštěvníků počítáme anonymní návštěvnost službou Vercel Web Analytics (Vercel Inc.).
+              Nepoužívá cookies. Návštěvu rozlišuje jen dočasným otiskem požadavku, který se do 24 hodin
+              zahodí. Vidíme pouze souhrnná čísla: navštívené stránky, odkud lidé přišli, zemi a typ zařízení.
+              Právním základem je náš oprávněný zájem vědět, jak je web navštěvovaný (čl. 6 odst. 1 písm. f GDPR).
             </p>
           </section>
         </div>

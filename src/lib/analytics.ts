@@ -1,7 +1,8 @@
 /**
- * Měření návštěvnosti (Google Analytics) – spustí se AŽ po souhlasu návštěvníka
- * a jen na ostrém webu. Bez souhlasu se nic nestahuje a neukládá.
- * Do Analytics se nikdy neposílá jméno, telefon, e-mail ani text zprávy.
+ * Měření návštěvnosti, jen na ostrém webu:
+ *  1. Anonymní počítání návštěv bez cookies (Vercel Web Analytics) – běží u všech, viz startVisitCounter.
+ *  2. Google Analytics – spustí se AŽ po souhlasu návštěvníka.
+ * Nikam se neposílá jméno, telefon, e-mail ani text zprávy.
  */
 import { IS_PREVIEW } from "./siteEnv";
 
@@ -44,7 +45,15 @@ export function setConsent(granted: boolean) {
   }
 }
 
-/** Spustí měření, pokud je souhlas. Volá se při načtení stránky a po udělení souhlasu. */
+/** Anonymní počítání návštěv bez cookies. Z adresy se posílá jen stránka, bez parametrů. */
+export function startVisitCounter() {
+  if (IS_PREVIEW) return;
+  import("@vercel/analytics")
+    .then(({ inject }) => inject({ mode: "production", beforeSend: (e) => ({ ...e, url: e.url.split(/[?#]/)[0] }) }))
+    .catch(() => { /* měření nesmí ovlivnit web */ });
+}
+
+/** Spustí Google Analytics, pokud je souhlas. Volá se při načtení stránky a po udělení souhlasu. */
 export function startAnalytics() {
   if (getConsent() !== "granted") return;
   rememberSource();
@@ -93,7 +102,7 @@ function rememberSource() {
   }
 }
 
-/** Zdroj poptávky pro majitele (administrace, e-mail, Telegram). */
+/** Zdroj poptávky pro majitele (administrace, Telegram). */
 export function leadSource(): Record<string, string> {
   let stored: { from?: string; landing?: string } = {};
   try {

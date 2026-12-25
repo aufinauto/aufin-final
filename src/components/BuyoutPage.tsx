@@ -2,30 +2,29 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * /vykup-auta – poptávka výkupu vozu: kontakt, značka/model, rok, nájezd,
- * očekávaná cena a fotky. Fotky se v prohlížeči zmenší a každá se uloží jako
- * samostatný dokument (Firestore `inquiryPhotos`, navázaný na poptávku v `inquiries`).
+ * /vykup-auta – krátká poptávka výkupu: vůz, telefon a nepovinně cena, e-mail a VIN.
+ * Fotky zákazník pošle přes WhatsApp (tlačítko nahoře a po odeslání formuláře).
  */
 
 import React, { useState } from "react";
 import { Helmet } from "react-helmet-async";
-import { ArrowRight, Banknote, Camera, ChevronRight, FileCheck, ImagePlus, Mail, Phone, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowRight, Banknote, ChevronRight, FileCheck, RefreshCw } from "lucide-react";
 import { SITE_URL } from "../lib/siteEnv";
-import { submitLead } from "../lib/leads";
-import { compressImage, dataUrlBytes } from "../lib/images";
-import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, EMAIL, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
+import { isBot, submitLead } from "../lib/leads";
+import { BUSINESS_SCHEMA } from "../lib/rentCars";
+import FaqList, { faqSchema } from "./site/FaqList";
+import { SiteHeader, SiteFooter, WhatsAppButton, PrivacyNote, HoneypotField, PHONE_INPUT, SubmitSuccess, SUBMIT_ERROR, ContactCards, whatsappHref } from "./site/Chrome";
+import { trackContact } from "../lib/analytics";
 
-const TITLE = "Výkup aut Praha – vykoupíme váš vůz | AUFIN AUTO";
+const TITLE = "Výkup aut Praha a celá ČR – nezávazné nacenění | AUFIN AUTO";
 const DESCRIPTION =
-  "Chcete prodat auto? Vykoupíme váš vůz rychle a bez zbytečných starostí. Férová nabídka, rychlé vyřízení a možnost protiúčtu. Výkup aut Praha – AUFIN AUTO.";
+  "Výkup aut v Praze a po celé ČR. Vyplňte pár údajů o voze, připravíme nezávaznou nabídku. Vykupujeme i auta na úvěr nebo leasing, možnost protiúčtu.";
 const CANONICAL = `${SITE_URL}/vykup-auta`;
+const WA_TEXT = "Dobrý den, chci nabídnout auto k výkupu.";
 
-// Každá fotka se ukládá jako samostatný dokument (limit 1 MB na kus), počet je jen pojistka proti zneužití.
-const MAX_PHOTOS = 20;
-const MAX_PHOTO_BYTES = 400 * 1024;
 const CURRENT_YEAR = new Date().getFullYear();
 
-/** Časté dotazy jen o výkupu – záměrně bez témat splátek, ať stránka nekonkuruje hlavní stránce. */
+/** Časté dotazy jen o výkupu – záměrně bez témat pronájmu, ať stránka nekonkuruje hlavní stránce. */
 const BUYOUT_FAQS: { q: string; a: string; link?: { href: string; label: string } }[] = [
   {
     q: "Jak probíhá výkup auta?",
@@ -34,7 +33,7 @@ const BUYOUT_FAQS: { q: string; a: string; link?: { href: string; label: string 
   },
   {
     q: "Jak rychle dostanu peníze za auto?",
-    a: "Po dohodě a podpisu kupní smlouvy vám peníze vyplatíme bez zbytečného čekání – můžete je mít na účtu ještě ten samý den.",
+    a: "Po dohodě, podpisu kupní smlouvy a převodu auta vám peníze vyplatíme bez zbytečného čekání – můžete je mít na účtu ještě ten samý den.",
   },
   {
     q: "Jaké vozy vykupujete?",
@@ -42,7 +41,11 @@ const BUYOUT_FAQS: { q: string; a: string; link?: { href: string; label: string 
   },
   {
     q: "Vykoupíte i vůz, který je financovaný úvěrem nebo leasingem?",
-    a: "Ano, i takový vůz můžeme vykoupit. Každý případ posoudíme individuálně podle způsobu financování a zbývající částky k doplacení.",
+    a: "Ano, i takový vůz můžeme vykoupit. Každý případ posoudíme individuálně podle způsobu financování a částky, která na něm zbývá uhradit.",
+  },
+  {
+    q: "Vykupujete auta i mimo Prahu?",
+    a: "Ano, výkup řešíme po celé České republice. Podle místa a vozu se s vámi domluvíme na prohlídce a předání.",
   },
   {
     q: "Co potřebuji k výkupu auta?",
@@ -59,68 +62,38 @@ const BUYOUT_FAQS: { q: string; a: string; link?: { href: string; label: string 
   },
 ];
 
-const EMPTY = { name: "", phone: "", email: "", model: "", year: "", mileage: "", expectedPrice: "", message: "" };
+const EMPTY = { brand: "", model: "", year: "", mileage: "", expectedPrice: "", phone: "", email: "", vin: "" };
 
 export default function BuyoutPage() {
   const [form, setForm] = useState(EMPTY);
-  const [photos, setPhotos] = useState<string[]>([]);
-  const [processing, setProcessing] = useState(false);
-  const [photoError, setPhotoError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<null | { preview: boolean }>(null);
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
-  const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from<File>(e.target.files ?? []).filter((f) => f.type.startsWith("image/"));
-    e.target.value = "";
-    setPhotoError("");
-    if (!files.length) return;
-    const room = MAX_PHOTOS - photos.length;
-    if (files.length > room) setPhotoError(`Přiložit lze nejvýše ${MAX_PHOTOS} fotografií.`);
-    setProcessing(true);
-    try {
-      const next = [...photos];
-      for (const file of files.slice(0, Math.max(room, 0))) {
-        if (file.size > 25 * 1024 * 1024) { setPhotoError("Některá fotka je větší než 25 MB a byla vynechána."); continue; }
-        let img = await compressImage(file, 1600, 0.75);
-        if (dataUrlBytes(img) > MAX_PHOTO_BYTES) img = await compressImage(file, 1200, 0.6);
-        if (dataUrlBytes(img) > MAX_PHOTO_BYTES) img = await compressImage(file, 1000, 0.5);
-        next.push(img);
-      }
-      setPhotos(next);
-    } catch {
-      setPhotoError("Fotku se nepodařilo zpracovat. Zkuste jiný soubor (JPG nebo PNG).");
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (MAINTENANCE_MODE) return;
+    if (isBot(e.currentTarget)) return setSubmitted({ preview: false });
     setSubmitting(true);
     try {
       const result = await submitLead({
         type: "buyout",
-        name: form.name,
+        // Jméno se ve zkráceném formuláři neptáme – v administraci a upozornění je místo něj tento popis.
+        name: "Zájemce o výkup",
         phone: form.phone,
         email: form.email,
-        car: form.model,
-        message: form.message,
+        car: `${form.brand} ${form.model}`.trim(),
+        message: "",
         details: {
-          "Značka a model": form.model,
           "Rok výroby": form.year,
           "Nájezd (km)": form.mileage,
-          "Očekávaná cena (Kč)": form.expectedPrice || "neuvedeno",
+          "Představa o ceně (Kč)": form.expectedPrice || "neuvedeno",
+          VIN: form.vin.trim().toUpperCase(),
         },
-        photos,
       });
       setSubmitted(result);
       setForm(EMPTY);
-      setPhotos([]);
     } catch (err) {
       console.error("Chyba při odesílání poptávky výkupu:", err);
       alert(SUBMIT_ERROR);
@@ -138,10 +111,15 @@ export default function BuyoutPage() {
     ],
   };
 
-  const faqSchema = {
+  const serviceSchema = {
     "@context": "https://schema.org",
-    "@type": "FAQPage",
-    mainEntity: BUYOUT_FAQS.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+    "@type": "Service",
+    name: "Výkup aut",
+    serviceType: "Výkup ojetých aut",
+    provider: BUSINESS_SCHEMA,
+    areaServed: { "@type": "Country", name: "Česko" },
+    description: DESCRIPTION,
+    url: CANONICAL,
   };
 
   return (
@@ -156,11 +134,11 @@ export default function BuyoutPage() {
         <meta property="og:url" content={CANONICAL} />
         <meta property="og:type" content="website" />
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
-        <script type="application/ld+json">{JSON.stringify(faqSchema)}</script>
+        <script type="application/ld+json">{JSON.stringify(faqSchema(BUYOUT_FAQS))}</script>
+        <script type="application/ld+json">{JSON.stringify(serviceSchema)}</script>
       </Helmet>
 
       <SiteHeader active="vykup" />
-      <MaintenanceBanner />
 
       <main>
         <section className="bg-sand">
@@ -168,39 +146,63 @@ export default function BuyoutPage() {
             <nav aria-label="Drobečková navigace" className="text-sm text-ink/60 mb-4">
               <a href="/" className="hover:text-ink">Domů</a> <span aria-hidden="true">/</span> <span className="text-ink">Výkup auta</span>
             </nav>
-            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-4">Výkup auta</h1>
-            <p className="text-lg text-ink/75 max-w-2xl mb-6">
-              Prodejte své auto rychle a bez zbytečných starostí. O výkup se postaráme od nabídky až po vyplacení.
+            <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-4">Výkup aut v Praze a po celé ČR</h1>
+            <p className="text-lg text-ink/75 max-w-2xl mb-4">
+              Prodejte své auto rychle, jednoduše a bez starostí. Vůz můžeme vykoupit ještě dnes, peníze získáte v den výkupu a veškerou administrativu vyřídíme za vás.
             </p>
-            {/* Postup ve 3 krocích – čísla v kolečkách propojená linkou */}
-            <ol className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-0 max-w-3xl mx-auto w-fit sm:w-full">
-              {["Pošlete údaje o voze", "Připravíme nabídku", "Vůz vykoupíme"].map((t, i) => (
-                <li key={t} className="flex items-center sm:flex-1 last:sm:flex-none">
-                  <span className="w-9 h-9 rounded-full bg-brand text-on-brand font-bold flex items-center justify-center shrink-0">{i + 1}</span>
-                  <span className="ml-3 font-semibold whitespace-nowrap">{t}</span>
-                  {i < 2 && <span aria-hidden="true" className="hidden sm:block flex-1 h-px bg-line mx-4 min-w-6" />}
-                </li>
+            <p className="text-xl md:text-2xl font-bold mb-6">Auto vykoupíme <span className="text-brand-deep">ještě dnes</span>.</p>
+            <div className="flex flex-col sm:flex-row gap-3 mb-10">
+              <a href="#formular-vykup" className="btn-primary text-lg">Nechat si nacenit auto <ChevronRight className="w-5 h-5" /></a>
+              <a href={whatsappHref(WA_TEXT)} target="_blank" rel="noopener noreferrer" onClick={() => trackContact("click_whatsapp", "buyout_hero")} className="btn-secondary text-lg">Poslat fotky přes WhatsApp</a>
+            </div>
+            {/* Hlavní výhody výkupu */}
+            <div className="grid md:grid-cols-3 gap-3 md:gap-4">
+              {[
+                { icon: Banknote, t: "Peníze ihned po výkupu", d: "Po podpisu kupní smlouvy a převodu auta můžete mít peníze na účtu ještě ten samý den." },
+                { icon: FileCheck, t: "Vše vyřídíme za vás", d: "Postaráme se o potřebnou administrativu spojenou s výkupem." },
+                { icon: RefreshCw, t: "Možnost protiúčtu", d: "Hodnotu vašeho vozu můžete využít při koupi jiného auta z naší nabídky." },
+              ].map(({ icon: Icon, t, d }) => (
+                <div key={t} className="flex md:block gap-4 p-4 md:p-5 rounded-2xl border border-line bg-card">
+                  <div className="w-11 h-11 rounded-xl bg-brand-soft flex items-center justify-center shrink-0 md:mb-3">
+                    <Icon className="w-5 h-5 text-brand-deep" />
+                  </div>
+                  <div>
+                    <div className="font-bold mb-1">{t}</div>
+                    <p className="text-ink/70 text-[15px]">{d}</p>
+                  </div>
+                </div>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 
-        {/* Hlavní výhody výkupu */}
+        {/* Průběh výkupu */}
         <section className="px-4 sm:px-6 pt-12 md:pt-16">
-          <div className="max-w-7xl mx-auto grid md:grid-cols-3 gap-4">
-            {[
-              { icon: Banknote, t: "Rychlé vyplacení", d: "Po dokončení výkupu vám kupní cenu vyplatíme bez zbytečného čekání." },
-              { icon: FileCheck, t: "Vše vyřídíme za vás", d: "Postaráme se o potřebnou administrativu spojenou s výkupem." },
-              { icon: RefreshCw, t: "Možnost protiúčtu", d: "Hodnotu vašeho vozu můžete využít při koupi jiného auta z naší nabídky." },
-            ].map(({ icon: Icon, t, d }) => (
-              <div key={t} className="p-5 rounded-2xl border border-line">
-                <div className="w-11 h-11 rounded-xl bg-brand-soft flex items-center justify-center mb-3">
-                  <Icon className="w-5 h-5 text-brand-deep" />
-                </div>
-                <div className="font-bold mb-1">{t}</div>
-                <p className="text-ink/70 text-[15px]">{d}</p>
-              </div>
-            ))}
+          <div className="max-w-7xl mx-auto grid lg:grid-cols-2 gap-8 lg:gap-14">
+            <div>
+              <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-5">Jak výkup auta probíhá</h2>
+              <ol className="space-y-4">
+                {[
+                  ["Vyplníte krátký formulář", "Stačí značka, model, rok, nájezd a telefon. Fotky nám můžete poslat přes WhatsApp, nabídka pak bude přesnější."],
+                  ["Dostanete nezávaznou nabídku", "Vůz posoudíme a ozveme se vám s cenou. O prodeji rozhodujete vy."],
+                  ["Domluvíme prohlídku", "Ověříme stav vozu a doklady a nabídku s vámi doladíme."],
+                  ["Smlouva, převod a peníze", "Podepíšeme kupní smlouvu, vyřídíme převod a vyplatíme vám domluvenou částku."],
+                ].map(([t, d], i) => (
+                  <li key={t} className="flex gap-4">
+                    <span className="w-9 h-9 rounded-full bg-brand-soft text-brand-deep font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                    <span><strong className="block">{t}</strong><span className="text-ink/70">{d}</span></span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div>
+              <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-5">Co ovlivní výkupní cenu</h2>
+              <ul className="list-disc pl-6 space-y-2 text-ink/75 mb-8">
+                {["značka, model, motor a výbava", "rok výroby a skutečný nájezd", "technický stav, koroze a poškození", "servisní historie a počet klíčů", "zbývající závazek z úvěru nebo leasingu"].map((x) => <li key={x}>{x}</li>)}
+              </ul>
+              <h2 className="text-2xl font-extrabold tracking-tight mb-3">Co si připravit k výkupu</h2>
+              <p className="text-ink/75">Doklady k vozidlu, platný doklad totožnosti a všechny klíče. Pokud máte servisní knížku nebo faktury za opravy, vezměte je také.</p>
+            </div>
           </div>
         </section>
 
@@ -211,91 +213,64 @@ export default function BuyoutPage() {
               <span className="text-brand-deep font-bold tracking-wider text-sm uppercase mb-2 block">Rychlé nacenění</span>
               <h2 className="text-3xl md:text-5xl font-extrabold tracking-tight mb-4">Nechte si nacenit svůj vůz</h2>
               <p className="text-ink/70 text-lg mb-8">Vyplňte krátký formulář, nebo nám rovnou zavolejte či napište.</p>
-              <ContactCards waText="Dobrý den, chci nabídnout auto k výkupu." trackLabel="buyout_contact" />
+              <ContactCards waText={WA_TEXT} trackLabel="buyout_contact" />
             </div>
 
             <div>
             <div className="bg-card rounded-3xl border border-line p-5 sm:p-8 shadow-sm">
               {submitted ? (
                 <SubmitSuccess preview={submitted.preview} onReset={() => setSubmitted(null)}>
-                  Děkujeme, údaje o voze jsme přijali. Ozveme se vám s nabídkou.
+                  Děkujeme, údaje o voze jsme přijali. Ozveme se vám s nabídkou. Přesnější cenu vám řekneme, když nám{" "}
+                  <a href={whatsappHref("Dobrý den, posílám fotky auta k výkupu.")} target="_blank" rel="noopener noreferrer" onClick={() => trackContact("click_whatsapp", "buyout_photos")} className="text-brand-deep font-semibold underline underline-offset-2">
+                    pošlete fotky přes WhatsApp
+                  </a>.
                 </SubmitSuccess>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-6">
-                  <fieldset className="space-y-4">
-                    <legend className="text-lg font-bold mb-1">Kontakt</legend>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="b-name" className="field-label">Jméno a příjmení *</label>
-                        <input id="b-name" required autoComplete="name" className="field" value={form.name} onChange={set("name")} />
-                      </div>
-                      <div>
-                        <label htmlFor="b-phone" className="field-label">Telefon *</label>
-                        <input id="b-phone" type="tel" required autoComplete="tel" className="field" value={form.phone} onChange={set("phone")} />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label htmlFor="b-email" className="field-label">E-mail *</label>
-                        <input id="b-email" type="email" required autoComplete="email" className="field" value={form.email} onChange={set("email")} />
-                      </div>
-                    </div>
-                  </fieldset>
-
-                  <fieldset className="space-y-4">
-                    <legend className="text-lg font-bold mb-1">Vůz</legend>
+                <form onSubmit={handleSubmit} className="space-y-5">
+                  <HoneypotField />
+                  <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label htmlFor="b-model" className="field-label">Značka a model *</label>
-                      <input id="b-model" required placeholder="např. Škoda Octavia 1.6 TDI" className="field" value={form.model} onChange={set("model")} />
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <div>
-                        <label htmlFor="b-year" className="field-label">Rok výroby *</label>
-                        <input id="b-year" type="number" inputMode="numeric" required min={1950} max={CURRENT_YEAR} placeholder="2015" className="field" value={form.year} onChange={set("year")} />
-                      </div>
-                      <div>
-                        <label htmlFor="b-mileage" className="field-label">Nájezd (km) *</label>
-                        <input id="b-mileage" type="number" inputMode="numeric" required min={0} max={2000000} placeholder="180000" className="field" value={form.mileage} onChange={set("mileage")} />
-                      </div>
+                      <label htmlFor="b-brand" className="field-label">Značka *</label>
+                      <input id="b-brand" required maxLength={60} placeholder="Škoda" className="field" value={form.brand} onChange={set("brand")} />
                     </div>
                     <div>
-                      <label htmlFor="b-price" className="field-label">Očekávaná cena (Kč)</label>
-                      <input id="b-price" type="number" inputMode="numeric" min={0} placeholder="např. 150000" className="field" value={form.expectedPrice} onChange={set("expectedPrice")} />
+                      <label htmlFor="b-model" className="field-label">Model *</label>
+                      <input id="b-model" required maxLength={80} placeholder="Octavia" className="field" value={form.model} onChange={set("model")} />
                     </div>
-                  </fieldset>
-
-                  <fieldset>
-                    <legend className="text-lg font-bold mb-1">Fotografie vozu <span className="text-sm font-normal text-ink/50">(volitelné)</span></legend>
-                    <p className="text-sm text-ink/60 mb-3">Nahrajte fotografie vozu – exteriér, interiér, tachometr a případná poškození.</p>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-3">
-                      {photos.map((p, i) => (
-                        <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-line">
-                          <img src={p} alt={`Přiložená fotka ${i + 1}`} className="w-full h-full object-cover" />
-                          <button type="button" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} aria-label={`Odebrat fotku ${i + 1}`}
-                            className="absolute top-1 right-1 w-7 h-7 rounded-full bg-card/95 flex items-center justify-center shadow">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+                    <div>
+                      <label htmlFor="b-year" className="field-label">Rok výroby *</label>
+                      <input id="b-year" type="number" inputMode="numeric" required min={1950} max={CURRENT_YEAR} placeholder="2015" className="field" value={form.year} onChange={set("year")} />
                     </div>
-                    {photos.length < MAX_PHOTOS && (
-                      <label className={`flex items-center justify-center gap-2 w-full py-5 rounded-xl border-2 border-dashed border-line hover:border-brand cursor-pointer text-ink/75 font-semibold ${processing ? "opacity-60 pointer-events-none" : ""}`}>
-                        {processing ? <Camera className="w-5 h-5 animate-pulse" /> : <ImagePlus className="w-5 h-5" />}
-                        {processing ? "Zpracovávám fotky…" : "Přidat fotky"}
-                        <input type="file" accept="image/*" multiple className="sr-only" onChange={addPhotos} />
-                      </label>
-                    )}
-                    {photoError && <p role="alert" className="text-sm text-red-700 mt-2">{photoError}</p>}
-                  </fieldset>
-
-                  <div>
-                    <label htmlFor="b-message" className="field-label">Poznámka <span className="font-normal text-ink/50">(volitelné)</span></label>
-                    <textarea id="b-message" rows={3} placeholder="Stav vozu, servisní historie, výbava…" className="field resize-none" value={form.message} onChange={set("message")} />
+                    <div>
+                      <label htmlFor="b-mileage" className="field-label">Nájezd (km) *</label>
+                      <input id="b-mileage" type="number" inputMode="numeric" required min={0} max={2000000} placeholder="180000" className="field" value={form.mileage} onChange={set("mileage")} />
+                    </div>
                   </div>
-
-                  <ConsentCheckbox id="b-privacy" />
-
-                  <button type="submit" disabled={submitting || processing || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
-                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat k nacenění <ChevronRight className="w-5 h-5" /></>}
+                  <div>
+                    <label htmlFor="b-price" className="field-label">Vaše představa o ceně <span className="font-normal text-ink/50">(nepovinné)</span></label>
+                    <div className="relative">
+                      <input id="b-price" type="number" inputMode="numeric" min={0} className="field pr-12" value={form.expectedPrice} onChange={set("expectedPrice")} />
+                      <span aria-hidden="true" className="absolute right-4 top-1/2 -translate-y-1/2 text-ink/50 pointer-events-none">Kč</span>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
+                    <div>
+                      <label htmlFor="b-phone" className="field-label">Telefon *</label>
+                      <input id="b-phone" {...PHONE_INPUT} className="field" value={form.phone} onChange={set("phone")} />
+                    </div>
+                    <div>
+                      <label htmlFor="b-email" className="field-label">E-mail <span className="font-normal text-ink/50">(nepovinné)</span></label>
+                      <input id="b-email" type="email" maxLength={160} autoComplete="email" className="field" value={form.email} onChange={set("email")} />
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="b-vin" className="field-label">VIN <span className="font-normal text-ink/50">(nepovinné, urychlí ocenění)</span></label>
+                    <input id="b-vin" maxLength={20} autoComplete="off" autoCapitalize="characters" className="field uppercase" value={form.vin} onChange={set("vin")} />
+                  </div>
+                  <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
+                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Zjistit výkupní cenu <ChevronRight className="w-5 h-5" /></>}
                   </button>
+                  <PrivacyNote lead="Ocenění je zdarma a nezávazné." />
                 </form>
               )}
             </div>
@@ -310,36 +285,22 @@ export default function BuyoutPage() {
               <span className="text-brand-deep font-bold tracking-wider text-sm uppercase mb-2 block">Časté dotazy</span>
               <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight">Výkup auta – odpovědi</h2>
             </div>
-            <div className="space-y-3">
-              {BUYOUT_FAQS.map((faq, i) => (
-                <div key={i} className="bg-card rounded-2xl border border-line overflow-hidden">
-                  <button
-                    onClick={() => setOpenFaq(openFaq === i ? null : i)}
-                    aria-expanded={openFaq === i}
-                    className="w-full flex items-center justify-between gap-4 p-5 text-left"
-                  >
-                    <span className="font-bold text-[17px]">{faq.q}</span>
-                    <Plus className={`w-5 h-5 text-brand-deep shrink-0 transition-transform duration-300 ${openFaq === i ? "rotate-45" : ""}`} />
-                  </button>
-                  {openFaq === i && (
-                    <div className="px-5 pb-5 text-ink/75 leading-relaxed">
-                      {faq.a}
-                      {faq.link && (
-                        <a href={faq.link.href} className="mt-2 flex items-center gap-1 font-semibold text-brand-deep hover:underline underline-offset-4 w-fit">
-                          {faq.link.label} <ArrowRight className="w-4 h-4" />
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+            <FaqList
+              items={BUYOUT_FAQS.map((f) => ({
+                ...f,
+                extra: f.link && (
+                  <a href={f.link.href} className="mt-2 flex items-center gap-1 font-semibold text-brand-deep hover:underline underline-offset-4 w-fit">
+                    {f.link.label} <ArrowRight className="w-4 h-4" />
+                  </a>
+                ),
+              }))}
+            />
           </div>
         </section>
       </main>
 
       <SiteFooter />
-      <WhatsAppButton text="Dobrý den, chci nabídnout auto k výkupu." />
+      <WhatsAppButton text={WA_TEXT} />
     </div>
   );
 }

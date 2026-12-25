@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * Administrace skladu „Auta k prodeji“ (Firestore `saleCars`).
- * Záměrně oddělená od splátkových vozů (`cars`) – vůz se nekopíruje mezi sklady.
+ * Záměrně oddělená od aut k pronájmu (`cars`) – vůz se nekopíruje mezi sklady.
  */
 
 import React, { useEffect, useState } from "react";
@@ -138,7 +138,7 @@ export default function SaleCarsAdmin() {
       <div className="flex justify-between items-center mb-4 gap-4">
         <div>
           <h2 className="text-2xl font-bold">Auta k prodeji</h2>
-          <p className="text-white/40 text-sm mt-1">Samostatný sklad pro přímý prodej. Na webu: /auta-k-prodeji. Splátkové vozy spravujte v záložce Vozidla.</p>
+          <p className="text-white/40 text-sm mt-1">Samostatný sklad pro přímý prodej. Na webu: /auta-k-prodeji. Auta k pronájmu spravujte v záložce Vozidla.</p>
         </div>
         <button onClick={() => openEditor(null)} className="bg-gold text-black px-6 py-4 rounded-2xl font-bold hover:bg-white transition-all flex items-center gap-2 shrink-0">
           <Plus className="w-5 h-5" /> NOVÝ VŮZ

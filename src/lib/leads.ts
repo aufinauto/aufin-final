@@ -2,117 +2,141 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Odeslání poptávky ze všech formulářů webu (splátky, auta k prodeji, výkup, kontakt).
- * Na ostrém webu: uložení do Firestore `inquiries` + EmailJS + Telegram
- * (stejně jako dosud). V náhledu (viz siteEnv) se NIC neodesílá.
+ * Odeslání poptávky ze všech formulářů webu (pronájem, auta k prodeji, výkup, kontakt).
+ * Na ostrém webu: uložení do Firestore `inquiries` + EmailJS + Telegram (přes server /api/lead).
+ * Kanály jsou na sobě nezávislé – výpadek jednoho (např. vyčerpaný limit databáze)
+ * poptávku neztratí. V náhledu (viz siteEnv) se NIC neodesílá.
  */
 
-import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import emailjs from "@emailjs/browser";
-import { db } from "./firebase";
 import { IS_PREVIEW } from "./siteEnv";
+import { leadSource, track } from "./analytics";
 import type { InquiryType } from "../types";
 
 export interface LeadInput {
   type: InquiryType;
   name: string;
+  /** Nepovinný – prázdný text, když ho zákazník nevyplní. */
   email: string;
   phone: string;
   car: string;
   message: string;
-  /** Doplňující údaje (výkup: rok, nájezd, očekávaná cena…; auta k prodeji: způsob platby). */
+  /** Doplňující údaje (výkup: rok, nájezd, očekávaná cena…). */
   details?: Record<string, string>;
   /** Fotky jako JPEG data URL (jen výkup). */
   photos?: string[];
 }
 
 export const LEAD_TYPE_LABELS: Record<InquiryType, string> = {
-  installment: "Na splátky",
+  installment: "Pronájem",
   cash: "Auta k prodeji",
   buyout: "Výkup auta",
   contact: "Obecný dotaz",
 };
 
-const carLabel = (car: string) =>
-  car && car !== "other" ? car : "Nespecifikováno / individuální";
+/** Název skrytého pole proti robotům (viz HoneypotField v Chrome.tsx). */
+export const HONEYPOT = "aufin_kontrola";
+/** true = formulář vyplnil robot (skryté pole člověk nevidí). */
+export const isBot = (form: HTMLFormElement) => !!new FormData(form).get(HONEYPOT);
 
-/** Poptávka převedená na čitelný text pro e-mail a Telegram. */
-function summary(lead: LeadInput) {
-  const detailLines = Object.entries(lead.details || {})
-    .filter(([, v]) => v)
-    .map(([k, v]) => `${k}: ${v}`);
-  if (lead.photos?.length) detailLines.push(`Fotky: ${lead.photos.length} ks (v administraci)`);
-  return [...detailLines, lead.message || "(bez zprávy)"].join("\n");
+const carLabel = (car: string) => (car && car !== "other" ? car : "Nespecifikováno / individuální");
+
+const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Vypršel časový limit")), ms))]);
+
+async function saveToDatabase(lead: LeadInput, details: Record<string, string>): Promise<string> {
+  const [{ addDoc, collection, serverTimestamp }, { db }] = await Promise.all([import("firebase/firestore"), import("./firebase")]);
+  const ref = await withTimeout(
+    addDoc(collection(db, "inquiries"), {
+      type: lead.type,
+      name: lead.name,
+      email: lead.email,
+      phone: lead.phone,
+      car: lead.car,
+      message: lead.message,
+      details,
+      ...(lead.photos?.length ? { photoCount: lead.photos.length } : {}),
+      createdAt: serverTimestamp(),
+    }),
+    12_000
+  );
+  if (!lead.photos?.length) return "";
+  // Každá fotka jako samostatný dokument navázaný na poptávku (limit 1 MB na dokument).
+  const saved = await Promise.allSettled(
+    lead.photos.map((data, index) =>
+      withTimeout(addDoc(collection(db, "inquiryPhotos"), { inquiryId: ref.id, index, data, createdAt: serverTimestamp() }), 45_000)
+    )
+  );
+  const ok = saved.filter((r) => r.status === "fulfilled").length;
+  return `Fotky: ${ok} z ${lead.photos.length} uloženo v administraci`;
+}
+
+async function sendEmail(lead: LeadInput, text: string) {
+  const { default: emailjs } = await import("@emailjs/browser");
+  const label = carLabel(lead.car);
+  await withTimeout(
+    emailjs.send(
+      import.meta.env.VITE_EMAILJS_SERVICE_ID,
+      import.meta.env.VITE_EMAILJS_TEMPLATE_ID,
+      {
+        from_name: lead.name,
+        from_email: lead.email || "(nevyplněn)",
+        phone: lead.phone,
+        car: lead.type === "installment" ? label : `[${LEAD_TYPE_LABELS[lead.type].toUpperCase()}] ${label}`,
+        message: text,
+      },
+      import.meta.env.VITE_EMAILJS_PUBLIC_KEY
+    ),
+    15_000
+  );
+}
+
+/** Upozornění na Telegram – token zná jen server (api/lead.ts). */
+async function notify(lead: LeadInput, text: string) {
+  const res = await withTimeout(
+    fetch("/api/lead", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: LEAD_TYPE_LABELS[lead.type], name: lead.name, email: lead.email, phone: lead.phone, car: carLabel(lead.car), text }),
+    }),
+    15_000
+  );
+  if (!res.ok) throw new Error(`Upozornění se neodeslalo (HTTP ${res.status})`);
 }
 
 /**
  * Vrací `{ preview: true }`, pokud běží náhled a nic se neodeslalo.
- * Při chybě uložení/e-mailu vyhodí výjimku (formulář zobrazí kontakt).
+ * Výjimku vyhodí jen tehdy, když se poptávku nepodařilo předat žádnou cestou.
  */
 export async function submitLead(lead: LeadInput): Promise<{ preview: boolean }> {
-  const typeLabel = LEAD_TYPE_LABELS[lead.type];
+  const details = Object.fromEntries(Object.entries({ ...lead.details, ...leadSource() }).filter(([, v]) => v));
 
   if (IS_PREVIEW) {
-    console.info("[NÁHLED] Poptávka NEBYLA odeslána (Firestore/EmailJS/Telegram vypnuto):", {
+    console.info("[NÁHLED] Poptávka NEBYLA odeslána (databáze/e-mail/Telegram vypnuto):", {
       ...lead,
+      details,
       photos: lead.photos?.map((p) => `${Math.round(p.length / 1024)} kB`),
     });
     await new Promise((r) => setTimeout(r, 400));
     return { preview: true };
   }
 
-  // 1. Uložit poptávku do Firebase (fotky zvlášť, viz níže – limit 1 MB na dokument)
-  const inquiryRef = await addDoc(collection(db, "inquiries"), {
-    type: lead.type,
-    name: lead.name,
-    email: lead.email,
-    phone: lead.phone,
-    car: lead.car,
-    message: lead.message,
-    ...(lead.details ? { details: lead.details } : {}),
-    ...(lead.photos?.length ? { photoCount: lead.photos.length } : {}),
-    createdAt: serverTimestamp(),
-  });
-
-  // 1b. Každá fotka jako samostatný dokument navázaný na poptávku (bez limitu počtu na 1 MB).
-  if (lead.photos?.length) {
-    const photoResults = await Promise.allSettled(
-      lead.photos.map((data, index) =>
-        addDoc(collection(db, "inquiryPhotos"), { inquiryId: inquiryRef.id, index, data, createdAt: serverTimestamp() })
-      )
-    );
-    const failed = photoResults.filter((r) => r.status === "rejected").length;
-    if (failed) console.error(`Nepodařilo se uložit ${failed} z ${lead.photos.length} fotek.`);
+  let photoNote = "";
+  let saved = false;
+  try {
+    photoNote = await saveToDatabase(lead, details);
+    saved = true;
+  } catch (err) {
+    console.error("Poptávku se nepodařilo uložit do databáze:", err);
+    photoNote = "⚠ Poptávka není v administraci (databáze nedostupná).";
+    if (lead.photos?.length) photoNote += " Fotky si vyžádejte od zákazníka.";
   }
 
-  // 2. Odeslat e-mail přes EmailJS (šablona zná jen tato pole – typ je v „car“)
-  const carText = lead.type === "installment" ? carLabel(lead.car) : `[${typeLabel.toUpperCase()}] ${carLabel(lead.car)}`;
-  await emailjs.send(
-    import.meta.env.VITE_EMAILJS_SERVICE_ID,
-    import.meta.env.VITE_EMAILJS_TEMPLATE_ID,
-    {
-      from_name: lead.name,
-      from_email: lead.email || "(nevyplněn)",
-      phone: lead.phone,
-      car: carText,
-      message: lead.type === "installment" ? lead.message || "(bez zprávy)" : summary(lead),
-    },
-    import.meta.env.VITE_EMAILJS_PUBLIC_KEY
-  );
+  const text = [...Object.entries(details).map(([k, v]) => `${k}: ${v}`), photoNote, lead.message || "(bez zprávy)"].filter(Boolean).join("\n");
+  const sent = await Promise.allSettled([sendEmail(lead, text), notify(lead, text)]);
+  sent.forEach((r) => r.status === "rejected" && console.error("Kanál poptávky selhal:", r.reason));
+  if (!saved && sent.every((r) => r.status === "rejected")) throw new Error("Poptávku se nepodařilo odeslat.");
 
-  // 3. Telegram notifikace
-  const tgText = `🚗 Nová poptávka AUFIN AUTO – ${typeLabel}\n\n👤 ${lead.name}\n📧 ${lead.email || "—"}\n📞 ${lead.phone}\n🚘 ${lead.car || "—"}\n💬 ${summary(lead)}`;
-  fetch(`https://api.telegram.org/bot8936858090:AAFwNGfDf_tQbBsTcW_8y4l41VViXtUZo1A/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: "1655849882", text: tgText }),
-  }).catch(() => {});
-
-  // 4. Analytika
-  (window as any).gtag?.("event", "form_submit", {
-    event_category: "lead",
-    event_label: lead.type === "installment" ? lead.car || "unspecified" : lead.type,
-  });
-
+  // Úspěšně odeslaný formulář (doporučená událost GA4). Jen typ a vůz, žádné osobní údaje.
+  track("generate_lead", { event_category: "lead", lead_type: lead.type, event_label: lead.type === "installment" ? lead.car || "unspecified" : lead.type });
   return { preview: false };
 }

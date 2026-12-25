@@ -8,7 +8,6 @@ import nodemailer from "nodemailer";
 import { isProductionHost } from "./src/lib/siteEnv";
 import {
   ROUTE_META,
-  NOT_FOUND_META,
   PREVIEW_ROBOTS,
   ROBOTS_TXT,
   PREVIEW_ROBOTS_TXT,
@@ -16,6 +15,8 @@ import {
   buildSitemapXml,
 } from "./seo";
 import sautoHandler from "./api/sauto";
+import leadHandler from "./api/lead";
+import goneHandler from "./api/gone";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -56,6 +57,7 @@ async function startServer() {
   // vozů. Blog/vozy se načítají z Firestore, se statickými články jako fallback.
   // Výbava z inzerátu Sauto (na Vercelu je to serverová funkce api/sauto.ts).
   app.get("/api/sauto", (req, res) => sautoHandler(req, res));
+  app.all("/api/lead", (req, res) => leadHandler(req, res));
 
   app.get("/sitemap.xml", async (_req, res) => {
     res.type("application/xml");
@@ -203,26 +205,20 @@ async function startServer() {
       }
     });
 
+    // Data z posledního buildu – vývoj tak při každém načtení stránky nečte databázi.
+    for (const dir of ["data", "img"]) app.use(`/${dir}`, express.static(path.join(__dirname, "dist", dir)));
     app.use(vite.middlewares);
   } else {
-    // PROD: statické soubory z dist/ + per-route injekce SEO meta.
+    // PROD: předgenerované stránky z dist/ (stejně jako na Vercelu, viz vercel.json).
     const distPath = path.join(process.cwd(), "dist");
-    const indexHtml = fs.readFileSync(
-      path.join(distPath, "index.html"),
-      "utf-8"
-    );
-    app.use(express.static(distPath, { index: false }));
-    app.get("*", (req, res) => {
-      const meta = ROUTE_META[req.path];
-      const isKnown =
-        !!meta || req.path.startsWith("/auto/") || req.path.startsWith("/blog/") || req.path.startsWith("/auta-k-prodeji/");
-      if (isKnown) {
-        res.status(200).type("html").send(injectMeta(indexHtml, meta || ROUTE_META["/"], isPreviewRequest(req)));
-      } else {
-        // Skutečný HTTP 404 – žádné soft-404.
-        res.status(404).type("html").send(injectMeta(indexHtml, NOT_FOUND_META, isPreviewRequest(req)));
-      }
+    app.get("/blog/kupni-smlouva-auto-na-splatky-vzor", goneHandler);
+    app.use((req, res, next) => {
+      const file = path.join(distPath, req.path === "/" ? "index.html" : `${decodeURIComponent(req.path).replace(/\/+$/, "")}.html`);
+      if (req.method === "GET" && file.startsWith(distPath) && fs.existsSync(file)) return res.sendFile(file);
+      next();
     });
+    app.use(express.static(distPath, { index: false, redirect: false }));
+    app.get("*", (_req, res) => res.status(404).sendFile(path.join(distPath, "404.html")));
   }
 
   app.listen(PORT, "0.0.0.0", () => {

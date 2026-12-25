@@ -7,19 +7,20 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { Banknote, Car, ChevronRight, KeyRound, Mail, Menu, MessageCircle, Phone, X, type LucideIcon } from "lucide-react";
-import { IS_PREVIEW, MAINTENANCE_MODE } from "../../lib/siteEnv";
+import { IS_PREVIEW } from "../../lib/siteEnv";
+import { trackContact as track } from "../../lib/analytics";
+import { HONEYPOT } from "../../lib/leads";
 import { OPEN_COOKIE_SETTINGS } from "./CookieBanner";
 
 export const PHONE_DISPLAY = "+420 731 562 211";
 export const PHONE_HREF = "tel:+420731562211";
 export const EMAIL = "aufin.auto@gmail.com";
 
-export type NavKey = "splatky" | "hotove" | "vykup" | "kontakt" | null;
+export type NavKey = "pronajem" | "hotove" | "vykup" | "kontakt" | null;
 
 export const NAV_ITEMS: { key: Exclude<NavKey, null>; label: string; href: string }[] = [
-  { key: "splatky", label: "Auta na splátky", href: "/#nabidka-aut" },
+  { key: "pronajem", label: "Auta bez registru", href: "/#nabidka-aut" },
   { key: "hotove", label: "Auta k prodeji", href: "/auta-k-prodeji" },
   { key: "vykup", label: "Výkup auta", href: "/vykup-auta" },
   { key: "kontakt", label: "Kontakt", href: "/kontakt" },
@@ -27,20 +28,17 @@ export const NAV_ITEMS: { key: Exclude<NavKey, null>; label: string; href: strin
 
 /** Ikony a krátké podtitulky položek v mobilním menu. */
 const NAV_ICONS: Record<Exclude<NavKey, null>, LucideIcon> = {
-  splatky: KeyRound,
+  pronajem: KeyRound,
   hotove: Car,
   vykup: Banknote,
   kontakt: MessageCircle,
 };
 const NAV_HINTS: Record<Exclude<NavKey, null>, string> = {
-  splatky: "Bez nahlížení do registrů",
+  pronajem: "Bez kontroly registrů, příjmy nedokládáte",
   hotove: "Prověřené ojeté vozy",
   vykup: "Rychlé nacenění vašeho vozu",
   kontakt: "Telefon, WhatsApp, e-mail",
 };
-
-const track = (event: string, label: string) =>
-  (window as any).gtag?.("event", event, { event_category: "contact", event_label: label });
 
 /** Logo AUFIN AUTO (původní kresba; písmo v barvě textu – „dark“ = podle tématu, „light“ = bílé). */
 export function Logo({ className = "w-28 md:w-32", tone = "dark" }: { className?: string; tone?: "dark" | "light" }) {
@@ -65,10 +63,14 @@ export function Logo({ className = "w-28 md:w-32", tone = "dark" }: { className?
 const THEME_KEY = "aufin-preview-theme";
 
 export function PreviewBanner() {
-  const [dark, setDark] = useState(
-    () => typeof document !== "undefined" && document.documentElement.dataset.theme === "dark"
-  );
-  if (!IS_PREVIEW) return null;
+  // Lišta se vykreslí až v prohlížeči – v předgenerovaném HTML pro ostrý web být nesmí.
+  const [mounted, setMounted] = useState(false);
+  const [dark, setDark] = useState(true);
+  useEffect(() => {
+    setMounted(true);
+    setDark(document.documentElement.dataset.theme === "dark");
+  }, []);
+  if (!mounted || !IS_PREVIEW) return null;
 
   // Porovnání se světlým vzhledem – jen v náhledu, ostrý web je vždy tmavý (data-theme v index.html).
   const toggle = () => {
@@ -162,29 +164,19 @@ export function SiteHeader({ active = null }: { active?: NavKey }) {
           </div>
         </div>
 
-        <AnimatePresence>
           {open && (
-            <motion.nav
+            <nav
               id="mobile-menu"
               aria-label="Mobilní menu"
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.2, ease: "easeOut" }}
-              style={{ height: `calc(100dvh - ${menuTop}px)` }}
-              className="lg:hidden border-t border-line bg-card overflow-y-auto flex flex-col"
+                            style={{ height: `calc(100dvh - ${menuTop}px)` }}
+              className="menu-in lg:hidden border-t border-line bg-card overflow-y-auto flex flex-col"
             >
               <ul className="px-4 pt-4 space-y-2">
-                {NAV_ITEMS.map((item, i) => {
+                {NAV_ITEMS.map((item) => {
                   const Icon = NAV_ICONS[item.key];
                   const isActive = active === item.key;
                   return (
-                    <motion.li
-                      key={item.key}
-                      initial={{ opacity: 0, x: -12 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: 0.04 * i + 0.05, duration: 0.25, ease: "easeOut" }}
-                    >
+                    <li key={item.key}>
                       <a
                         href={item.href}
                         onClick={() => setOpen(false)}
@@ -202,17 +194,13 @@ export function SiteHeader({ active = null }: { active?: NavKey }) {
                         </span>
                         <ChevronRight className={`w-5 h-5 shrink-0 ${isActive ? "text-brand-deep" : "text-ink/30"}`} />
                       </a>
-                    </motion.li>
+                    </li>
                   );
                 })}
               </ul>
 
               {/* Rychlý kontakt dole – palcem nejlépe dosažitelné místo */}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.22, duration: 0.25, ease: "easeOut" }}
-                className="mt-auto px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+              <div className="mt-auto px-4 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
               >
                 <div className="grid grid-cols-2 gap-3">
                   <a href={PHONE_HREF} onClick={() => track("click_phone", "mobile_menu")}
@@ -228,10 +216,9 @@ export function SiteHeader({ active = null }: { active?: NavKey }) {
                   className="mt-3 flex items-center justify-center gap-2 text-sm text-ink/60 hover:text-ink">
                   <Mail className="w-4 h-4" /> {EMAIL}
                 </a>
-              </motion.div>
-            </motion.nav>
+              </div>
+            </nav>
           )}
-        </AnimatePresence>
       </header>
     </>
   );
@@ -247,15 +234,16 @@ export function SiteFooter({ onAdmin }: { onAdmin?: () => void }) {
             <Logo tone="light" className="w-28" />
           </a>
           <p className="mt-3 max-w-[16rem] leading-relaxed">
-            Auta na splátky bez nahlížení do registrů. Pronájem s možností odkupu.
+            Auta bez registru a doložení příjmů, výkup a prodej vozidel po celé ČR.
           </p>
         </div>
         <div>
           <div className="text-white font-semibold mb-3">Služby</div>
           <ul className="space-y-2">
-            <li><a href="/#nabidka-aut" className="hover:text-brand">Auta na splátky</a></li>
+            <li><a href="/#nabidka-aut" className="hover:text-brand">Auta bez registru</a></li>
             <li><a href="/auta-k-prodeji" className="hover:text-brand">Auta k prodeji</a></li>
             <li><a href="/vykup-auta" className="hover:text-brand">Výkup auta</a></li>
+            <li><a href="/blog" className="hover:text-brand">Rádce</a></li>
           </ul>
         </div>
         <div>
@@ -304,9 +292,11 @@ export function SiteFooter({ onAdmin }: { onAdmin?: () => void }) {
           </span>
           {/* Interní odkazy na SEO stránky a GDPR – zachovávají prolinkování z každé stránky */}
           <nav aria-label="Další odkazy" className="flex flex-wrap gap-x-4 gap-y-1">
-            <a href="/auta-na-splatky-bez-registru" className="hover:text-white">Auta na splátky bez registru</a>
-            <a href="/auto-na-splatky-bez-akontace" className="hover:text-white">Bez akontace</a>
-            <a href="/auto-na-splatky-s-exekuci" className="hover:text-white">I s exekucí</a>
+            <a href="/auta-na-splatky-bez-registru" className="hover:text-white">Jak funguje auto bez registru</a>
+            <a href="/auto-na-splatky-bez-akontace" className="hover:text-white">Platba při převzetí</a>
+            <a href="/auto-na-splatky-s-exekuci" className="hover:text-white">Auto i s exekucí</a>
+            <a href="/blog/auto-na-splatky-po-insolvenci" className="hover:text-white">Auto po insolvenci</a>
+            <a href="/blog/auto-na-splatky-podminky" className="hover:text-white">Podmínky pronájmu</a>
             <a href="/ochrana-osobnich-udaju" className="hover:text-white">Ochrana osobních údajů</a>
             <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_COOKIE_SETTINGS))} className="hover:text-white">
               Cookies
@@ -355,8 +345,7 @@ export function ContactCards({ waText, trackLabel }: { waText: string; trackLabe
   );
 }
 
-export function WhatsAppButton({ text = "Dobrý den, mám zájem o financování vozu z AUFIN AUTO." }: { text?: string }) {
-  if (MAINTENANCE_MODE) return null;
+export function WhatsAppButton({ text = "Dobrý den, mám zájem o auto z nabídky AUFIN AUTO." }: { text?: string }) {
   return (
     <a
       href={whatsappHref(text)}
@@ -374,18 +363,34 @@ export function WhatsAppButton({ text = "Dobrý den, mám zájem o financování
   );
 }
 
-/** Souhlas se zpracováním osobních údajů – stejné znění na všech formulářích. */
-export function ConsentCheckbox({ id }: { id: string }) {
+/** Společné vlastnosti pole pro telefon (kontrola aspoň 9 číslic). */
+export const PHONE_INPUT = {
+  type: "tel",
+  inputMode: "tel",
+  required: true,
+  autoComplete: "tel",
+  maxLength: 30,
+  pattern: "[+]?([\\s\\-]*[0-9]){9,15}[\\s]*",
+  title: "Zadejte telefon, aspoň 9 číslic",
+  placeholder: "+420 123 456 789",
+} as const;
+
+/** Past na roboty: člověk pole nevidí a nevyplní, robot ano (kontrola v lib/leads.ts). */
+export function HoneypotField() {
   return (
-    <div className="flex items-start gap-3">
-      <input type="checkbox" required id={id} className="mt-1 w-5 h-5 accent-brand shrink-0" />
-      <label htmlFor={id} className="text-sm text-ink/70 leading-relaxed">
-        Souhlasím se zpracováním osobních údajů za účelem kontaktování s nabídkou. Více v{" "}
-        <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener" className="text-brand-deep underline underline-offset-2">
-          zásadách ochrany osobních údajů
-        </a>.
-      </label>
+    <div aria-hidden="true" className="absolute -left-[9999px] w-px h-px overflow-hidden">
+      <label>Toto pole nevyplňujte<input type="text" name={HONEYPOT} tabIndex={-1} autoComplete="off" defaultValue="" /></label>
     </div>
+  );
+}
+
+/** Informace o nezávaznosti a zpracování údajů pod tlačítkem formuláře. Souhlas se nezaškrtává: na poptávku odpovídáme na žádost zákazníka. */
+export function PrivacyNote({ lead = "Poptávka je nezávazná." }: { lead?: string }) {
+  return (
+    <p className="text-sm text-ink/60 text-center">
+      {lead} Údaje použijeme jen k vyřízení vaší poptávky.{" "}
+      <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener" className="text-brand-deep underline underline-offset-2">Ochrana osobních údajů</a>
+    </p>
   );
 }
 
@@ -395,7 +400,7 @@ export function SubmitSuccess({ preview, onReset, children }: { preview: boolean
     <div role="status" className="rounded-2xl border border-line bg-sand p-8 text-center">
       <div className="text-2xl font-bold mb-2">{preview ? "Náhled: formulář funguje" : "Odesláno, děkujeme!"}</div>
       <p className="text-ink/70 mb-6">
-        {preview ? "V náhledu V2 se poptávka nikam neodeslala ani neuložila. Data jsou jen v konzoli prohlížeče." : children}
+        {preview ? "V náhledu se poptávka nikam neodeslala ani neuložila. Data jsou jen v konzoli prohlížeče." : children}
       </p>
       <button type="button" onClick={onReset} className="btn-secondary">Odeslat další dotaz</button>
     </div>
@@ -404,26 +409,3 @@ export function SubmitSuccess({ preview, onReset, children }: { preview: boolean
 
 /** Chybová hláška s náhradním kontaktem. */
 export const SUBMIT_ERROR = `Omlouváme se, poptávku se nepodařilo odeslat. Kontaktujte nás prosím přímo na ${PHONE_DISPLAY} nebo ${EMAIL}.`;
-
-/** Re-export pro pohodlný import z jednoho místa. */
-export { MAINTENANCE_MODE };
-
-/** Banner zobrazovaný při maintenance režimu – vložit těsně pod <SiteHeader>. */
-export function MaintenanceBanner() {
-  if (!MAINTENANCE_MODE) return null;
-  return (
-    <div data-nosnippet className="w-full bg-amber-400 text-black px-4 py-5 text-center">
-      <p className="font-black text-lg leading-tight">Dočasně mimo provoz</p>
-      <p className="mt-1 text-sm font-medium leading-snug">
-        Momentálně upravujeme naše služby. Příjem nových poptávek je dočasně pozastaven.
-        Děkujeme za pochopení.
-      </p>
-      <p className="mt-2 text-sm">
-        Stávající klienti nás mohou kontaktovat na{" "}
-        <a href={PHONE_HREF} className="font-bold underline underline-offset-2">{PHONE_DISPLAY}</a>
-        {" "}nebo{" "}
-        <a href={`mailto:${EMAIL}`} className="font-bold underline underline-offset-2">{EMAIL}</a>.
-      </p>
-    </div>
-  );
-}

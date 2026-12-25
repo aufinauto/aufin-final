@@ -3,14 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Auta na splátky bez registru a bez příjmů | AUFIN AUTO Praha</title>
-    <meta name="description" content="Auto na splátky bez registru a bez doložení příjmů. Pronájem s možností odkupu: počáteční platba a měsíční nájemné předem u každého vozu. Schválení do 30 minut, AUFIN AUTO Praha." />
+    <title>Auta bez registru a doložení příjmů | AUFIN AUTO</title>
+    <meta name="description" content="Auta bez registru a doložení příjmů, i s exekucí nebo po insolvenci. Prohlédněte si aktuální nabídku vozidel k dlouhodobému pronájmu." />
     <meta name="author" content="AUFIN AUTO" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#111215" />
     <!--
       Náhled vs. ostrý web: rozhoduje doména, ne přepínač. Mimo aufinauto.cz
-      se stránka označí noindex a nespustí se Google Analytics (seznam domén
+      se stránka označí noindex (měření návštěvnosti řídí src/lib/analytics.ts; seznam domén
       musí odpovídat PRODUCTION_HOSTS v src/lib/siteEnv.ts).
     -->
     <script>
@@ -30,7 +30,7 @@
     <meta name="geo.placename" content="Praha" />
     <link rel="canonical" href="https://www.aufinauto.cz/" />
 
-    <!-- Open Graph / Twitter defaults (per-route přepisováno přes react-helmet) -->
+    <!-- Open Graph / Twitter defaults (další značky doplní build pro každou stránku) -->
     <meta property="og:site_name" content="AUFIN AUTO" />
     <meta property="og:locale" content="cs_CZ" />
     <meta property="og:type" content="website" />
@@ -40,22 +40,6 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><path d=%22M20 75 L50 35 L80 75%22 stroke=%22%23FF6600%22 stroke-width=%2212%22 fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22/><path d=%22M15 40 C 30 20, 70 20, 85 40%22 stroke=%22black%22 stroke-width=%228%22 fill=%22none%22 stroke-linecap=%22round%22/></svg>">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <!--
-      Google Analytics – stejně jako na původním webu: načte se hned, s cookies.
-      Jen na ostrém webu (náhled nezkresluje statistiky). Cookies lišta je pouze informační.
-    -->
-    <script>
-      if (window.__AUFIN_PROD__) {
-        window.dataLayer = window.dataLayer || [];
-        window.gtag = function(){ dataLayer.push(arguments); };
-        var gt = document.createElement("script");
-        gt.async = true;
-        gt.src = "https://www.googletagmanager.com/gtag/js?id=G-102H474013";
-        document.head.appendChild(gt);
-        gtag("js", new Date());
-        gtag("config", "G-102H474013");
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>

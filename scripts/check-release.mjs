@@ -44,6 +44,59 @@ if (fs.existsSync("dist/index.html")) {
   fail("dist/index.html neexistuje – spusťte npm run build");
 }
 
+// Všechny předgenerované stránky: obsah, meta, odkazy, zakázané výrazy.
+if (fs.existsSync("dist/index.html")) {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]));
+  const files = walk("dist");
+  const pages = files.filter((f) => f.endsWith(".html"));
+  const has = new Set(files.map((f) => f.slice(4)));
+  const exists = (p) => p === "/" || has.has(p) || has.has(`${p}.html`);
+  // Povolená výjimka: historické adresy stránek. Jinde se výrazy vyskytovat nesmí.
+  const URLS = /\/?(?:blog\/)?(?:aut[ao]|kupni-smlouva-auto)-na-splatky-[a-z-]+/g;
+  const WORDS = /spl(?:á|a|\\xe1|\\u00e1)t(?!n)|odk(?:u|ou)p/gi;
+  const titles = new Map(), descs = new Map(), h1s = new Map();
+  let problems = 0;
+  const bad = (m) => { problems++; fail(m); };
+  for (const f of files.filter((f) => /\.(html|js|json|xml|txt|css)$/.test(f))) {
+    // Vzor pro samotnou kontrolu výrazů (rentCars.ts) není text webu.
+    const t = fs.readFileSync(f, "utf8").replace(URLS, "").replace(/spl\[[^\]]+\]t\(\?!n\)\|odk\[uo\]u\?p/g, "");
+    for (const m of t.matchAll(WORDS)) bad(`${f}: zakázaný výraz „…${t.slice(Math.max(0, m.index - 30), m.index + 25).replace(/\s+/g, " ")}…“`);
+    if (/\b\d{8,10}:[A-Za-z0-9_-]{30,}/.test(t) || t.includes("api.telegram.org")) bad(`${f}: token nebo adresa Telegramu ve veřejném kódu`);
+  }
+  for (const f of pages) {
+    const h = fs.readFileSync(f, "utf8");
+    const head = h.slice(0, h.indexOf("</head>"));
+    const one = (re, what) => { const n = [...h.matchAll(re)].length; if (n !== 1) bad(`${f}: ${what} ${n}× (má být 1×)`); };
+    one(/<title>/g, "title"); one(/<h1[\s>]/g, "H1"); one(/<meta name="robots"/g, "robots");
+    if (f !== "dist/404.html") {
+      one(/<meta name="description"/g, "description"); one(/rel="canonical"/g, "canonical"); one(/property="og:title"/g, "og:title"); one(/property="og:image"/g, "og:image");
+      for (const [map, re] of [[titles, /<title>([^<]+)/], [descs, /name="description" content="([^"]+)/], [h1s, /<h1[^>]*>([\s\S]*?)<\/h1>/]]) {
+        const v = h.match(re)?.[1].replace(/<[^>]+>/g, "");
+        if (map.has(v)) bad(`${f}: stejný text jako ${map.get(v)}: „${v}“`);
+        map.set(v, f);
+      }
+    }
+    const text = h.slice(h.indexOf('id="root"')).replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ");
+    if (f !== "dist/404.html" && text.split(/\s+/).length < 120) bad(`${f}: v HTML je málo textu`);
+    if (/opacity:\s*0[^.]/.test(h)) bad(`${f}: v HTML je neviditelný obsah`);
+    for (const m of h.matchAll(/(?:href|src)="(\/[^"]*)"/g)) {
+      const p = m[1].split(/[?#]/)[0];
+      if (!exists(p)) bad(`${f}: odkaz na neexistující ${m[1]}`);
+      const id = m[1].split("#")[1];
+      if (id && !fs.readFileSync(p === "/" ? "dist/index.html" : `dist${p}.html`, "utf8").includes(`id="${id}"`)) bad(`${f}: chybí cíl kotvy ${m[1]}`);
+    }
+    for (const m of h.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) try { JSON.parse(m[1]); } catch { bad(`${f}: neplatná strukturovaná data`); }
+  }
+  const sm = [...fs.readFileSync("dist/sitemap.xml", "utf8").matchAll(/<loc>https:\/\/www\.aufinauto\.cz([^<]*)/g)].map((m) => m[1]);
+  for (const p of sm) if (!exists(p)) bad(`sitemap: ${p} neexistuje`);
+  for (const f of pages) {
+    const p = f.slice(4).replace(/\.html$/, "").replace(/^\/index$/, "/");
+    const noindex = /name="robots" content="noindex/.test(fs.readFileSync(f, "utf8"));
+    if (noindex === sm.includes(p)) bad(`sitemap: ${p} – neshoda s indexací`);
+  }
+  if (!problems) ok(`${pages.length} stránek: obsah v HTML, unikátní meta a H1, funkční odkazy, bez zakázaných výrazů a tokenů (${sm.length} adres v sitemap)`);
+}
+
 const vercel = JSON.parse(fs.readFileSync("vercel.json", "utf8"));
 vercel.cleanUrls === true ? ok("vercel.json: cleanUrls") : fail("vercel.json: chybí cleanUrls – podstránky by vracely 404");
 const noindexRule = (vercel.headers || []).find((h) => h.headers?.some((x) => x.key === "X-Robots-Tag"));
@@ -54,7 +107,11 @@ noindexRule?.missing?.some((m) => m.type === "host" && /aufinauto/.test(m.value)
 const url = process.argv[2];
 if (url) {
   console.log(`3) Živý web ${url}`);
-  const paths = ["/", "/auta-k-prodeji", "/vykup-auta", "/kontakt", "/auta-na-splatky-bez-registru", "/robots.txt"];
+  const paths = ["/", "/auta-k-prodeji", "/vykup-auta", "/kontakt", "/auta-na-splatky-bez-registru", "/auto-na-splatky-s-exekuci", "/auto-na-splatky-bez-akontace", "/blog", "/blog/auto-na-splatky-po-insolvenci", "/blog/auto-na-splatky-podminky", "/sitemap.xml", "/robots.txt"];
+  for (const [p, code] of [["/blog/kupni-smlouva-auto-na-splatky-vzor", 410], ["/tato-stranka-neexistuje", 404], ["/auto/neexistuje", 404]]) {
+    const { status } = await fetch(new URL(p, url));
+    status === code ? ok(`${p}: HTTP ${status}`) : fail(`${p}: HTTP ${status}, má být ${code}`);
+  }
   for (const p of paths) {
     try {
       const res = await fetch(new URL(p, url), { redirect: "follow" });

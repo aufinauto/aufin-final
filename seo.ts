@@ -7,11 +7,12 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { initializeApp } from "firebase/app";
-import { getFirestore, collection, getDocs } from "firebase/firestore";
+import { getFirestore, collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { LANDING_PAGES } from "./src/landingConfig";
-import { STATIC_POSTS } from "./src/blogPosts";
+import { mergePosts } from "./src/blogPosts";
 import { formatKm, saleCarPath } from "./src/lib/saleCars";
 import { formatCzk } from "./src/lib/installment";
+import { FORBIDDEN_WORDS, rentCarMeta, rentCarPath } from "./src/lib/rentCars";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,9 +29,9 @@ export interface RouteMeta {
 // před spuštěním Reactu, takže je crawler vidí i bez JS.
 export const ROUTE_META: Record<string, RouteMeta> = {
   "/": {
-    title: "Auta na splátky bez registru a bez příjmů | AUFIN AUTO Praha",
+    title: "Auta bez registru a doložení příjmů | AUFIN AUTO",
     description:
-      "Auto na splátky bez registru a bez doložení příjmů. Pronájem s možností odkupu: počáteční platba a měsíční nájemné předem u každého vozu. Schválení do 30 minut, AUFIN AUTO Praha.",
+      "Auta bez registru a doložení příjmů, i s exekucí nebo po insolvenci. Prohlédněte si aktuální nabídku vozidel k dlouhodobému pronájmu.",
     canonical: `${SITE_URL}/`,
   },
 };
@@ -48,15 +49,15 @@ ROUTE_META["/auta-k-prodeji"] = {
   canonical: `${SITE_URL}/auta-k-prodeji`,
 };
 ROUTE_META["/vykup-auta"] = {
-  title: "Výkup aut Praha – vykoupíme váš vůz | AUFIN AUTO",
+  title: "Výkup aut Praha a celá ČR – nezávazné nacenění | AUFIN AUTO",
   description:
-    "Chcete prodat auto? Vykoupíme váš vůz rychle a bez zbytečných starostí. Férová nabídka, rychlé vyřízení a možnost protiúčtu. Výkup aut Praha – AUFIN AUTO.",
+    "Výkup aut v Praze a po celé ČR. Vyplňte pár údajů o voze, připravíme nezávaznou nabídku. Vykupujeme i auta na úvěr nebo leasing, možnost protiúčtu.",
   canonical: `${SITE_URL}/vykup-auta`,
 };
 ROUTE_META["/kontakt"] = {
   title: "Kontakt | AUFIN AUTO",
   description:
-    "Kontaktujte AUFIN AUTO – auta na splátky bez registru, auta k prodeji a výkup aut. Zavolejte, napište na WhatsApp nebo vyplňte krátký formulář.",
+    "Kontaktujte AUFIN AUTO: auta bez registru, auta k prodeji a výkup aut. Zavolejte, napište na WhatsApp nebo vyplňte krátký formulář.",
   canonical: `${SITE_URL}/kontakt`,
 };
 ROUTE_META["/ochrana-osobnich-udaju"] = {
@@ -67,9 +68,9 @@ ROUTE_META["/ochrana-osobnich-udaju"] = {
   robots: "noindex, follow",
 };
 ROUTE_META["/blog"] = {
-  title: "Blog – rádce o autech na splátky | AUFIN AUTO",
+  title: "Rádce: auta bez registru, exekuce a insolvence | AUFIN AUTO",
   description:
-    "Rádce a praktické články o autech na splátky bez registru – podmínky, insolvence, smlouvy a tipy, jak na financování vozu.",
+    "Praktické články o autech bez registru: podmínky pronájmu, auto v insolvenci a po insolvenci, platby a na co si dát pozor před podpisem smlouvy.",
   canonical: `${SITE_URL}/blog`,
 };
 
@@ -132,9 +133,13 @@ function getDb() {
 export interface DynamicPage {
   path: string;
   meta: RouteMeta;
-  priority: string;
-  changefreq: string;
+  /** Datum poslední skutečné změny (YYYY-MM-DD) pro sitemap. */
+  lastmod?: string;
 }
+
+/** Datum poslední úpravy textů na pevných stránkách – změňte při úpravě obsahu. */
+const CONTENT_UPDATED = "2026-12-25";
+const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : undefined);
 
 /** Data webu z Firestore. `errors` = kolekce, které se nepodařilo přečíst. */
 export interface SiteData {
@@ -150,6 +155,25 @@ function plain(value: any): any {
   if (Array.isArray(value)) return value.map(plain);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plain(v)]));
   return value;
+}
+
+/**
+ * Fotka vozu. Dokument fotky se nikdy nemění (nová fotka = nové ID), proto se po prvním stažení
+ * drží v node_modules/.cache – Vercel tuto složku mezi buildy zachovává. Bez toho by každý build
+ * stahoval všechny fotky znovu a po několika buildech vyčerpal denní limit databáze.
+ */
+const PHOTO_CACHE = path.join(__dirname, "node_modules", ".cache", "aufin-photos");
+async function loadPhoto(id: string): Promise<string> {
+  const file = path.join(PHOTO_CACHE, `${id.replace(/[^A-Za-z0-9_-]/g, "")}.txt`);
+  if (fs.existsSync(file)) return fs.readFileSync(file, "utf-8");
+  const snap = await getDoc(doc(getDb(), "vehiclePhotos", id));
+  const photo = (snap.data() as { data?: string } | undefined)?.data ?? "";
+  if (photo) {
+    fs.mkdirSync(PHOTO_CACHE, { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, photo);
+    fs.renameSync(`${file}.tmp`, file); // zápis naráz – přerušený build nenechá poškozenou fotku
+  }
+  return photo;
 }
 
 /** Jedno čtení všech veřejných kolekcí – používá build (data pro web, prerender, sitemap) i server. */
@@ -169,11 +193,9 @@ export async function loadSiteData(): Promise<SiteData> {
   const needsPhotos = [...data.cars, ...data.saleCars].some((c) => c.photoIds?.length);
   if (needsPhotos) {
     try {
-      const snap = await getDocs(collection(getDb(), "vehiclePhotos"));
-      const byId = new Map(snap.docs.map((d) => [d.id, (d.data() as any).data as string]));
       for (const car of [...data.cars, ...data.saleCars]) {
         if (!car.photoIds?.length) continue;
-        const list = car.photoIds.map((id: string) => byId.get(id)).filter(Boolean);
+        const list = (await Promise.all(car.photoIds.map(loadPhoto))).filter(Boolean) as string[];
         car.image = list[0] ?? "";
         car.gallery = list.slice(1);
       }
@@ -190,39 +212,22 @@ export async function getDynamicPages(data?: SiteData): Promise<DynamicPage[]> {
   const { cars, saleCars, posts: dbPosts } = data ?? (await loadSiteData());
   const pages: DynamicPage[] = [];
 
-  // Blogové články – deduplikováno podle slugu, Firestore má přednost.
-  const posts = new Map<string, any>();
-  for (const p of dbPosts) if (p.slug && p.isPublished !== false) posts.set(p.slug, p);
-  for (const p of STATIC_POSTS) if (p.isPublished !== false && !posts.has(p.slug)) posts.set(p.slug, p);
-  posts.forEach((p, slug) =>
+  for (const p of mergePosts(dbPosts))
     pages.push({
-      path: `/blog/${slug}`,
+      path: `/blog/${p.slug}`,
       meta: {
         title: p.seo?.title || `${p.title} | AUFIN AUTO`,
         description: p.seo?.description || p.excerpt || ROUTE_META["/blog"].description,
-        canonical: `${SITE_URL}/blog/${slug}`,
+        canonical: `${SITE_URL}/blog/${p.slug}`,
       },
-      priority: "0.7",
-      changefreq: "monthly",
-    })
-  );
-
-  // Detaily vozů na splátky.
-  for (const c of cars) {
-    if (c.isVisible === false) continue;
-    const slug = c.seo?.slug || slugify(c.name || "");
-    if (!slug) continue;
-    pages.push({
-      path: `/auto/${slug}`,
-      meta: {
-        // Stejně jako v App.tsx (Helmet), ať se meta po načtení Reactu nemění.
-        title: c.seo?.title || `${c.name} na splátky | AUFIN AUTO`,
-        description: c.seo?.description || (c.description ? String(c.description).substring(0, 160) : ROUTE_META["/"].description),
-        canonical: `${SITE_URL}/auto/${slug}`,
-      },
-      priority: "0.6",
-      changefreq: "weekly",
+      lastmod: day(p.updatedAt),
     });
+
+  // Auta k pronájmu.
+  for (const c of cars) {
+    if (c.isVisible === false || c.isComingSoon) continue;
+    if (rentCarPath(c) === "/auto/") continue;
+    pages.push({ path: rentCarPath(c), meta: { ...rentCarMeta(c), canonical: `${SITE_URL}${rentCarPath(c)}` }, lastmod: day(c.updatedAt) });
   }
 
   // Auta k prodeji – vlastní stránky; prodané vozy se do sitemap nedávají (jsou noindex).
@@ -237,8 +242,7 @@ export async function getDynamicPages(data?: SiteData): Promise<DynamicPage[]> {
         description: `${c.name} na prodej v Praze${summary ? ` – ${summary}` : ""}. Cena ${c.price ? formatCzk(c.price) : "na dotaz"}. Prověřený vůz od AUFIN AUTO.`,
         canonical: `${SITE_URL}${saleCarPath(c)}`,
       },
-      priority: "0.5",
-      changefreq: "weekly",
+      lastmod: day(c.updatedAt),
     });
   }
 
@@ -247,28 +251,23 @@ export async function getDynamicPages(data?: SiteData): Promise<DynamicPage[]> {
   return pages.filter((p) => !seen.has(p.path) && seen.add(p.path));
 }
 
-/** Celá sitemap.xml – statické stránky + články + vozy. */
+/** Celá sitemap.xml – pevné stránky + články + vozy (stejný seznam, jaký build předgeneruje). */
 export async function buildSitemapXml(dynamic?: DynamicPage[]): Promise<string> {
-  const today = new Date().toISOString().split("T")[0];
   const urls = [
-    { loc: `${SITE_URL}/`, priority: "1.0", changefreq: "weekly" },
-    ...Object.values(LANDING_PAGES).map((c) => ({ loc: `${SITE_URL}/${c.slug}`, priority: "0.9", changefreq: "monthly" })),
-    { loc: `${SITE_URL}/auta-k-prodeji`, priority: "0.6", changefreq: "weekly" },
-    { loc: `${SITE_URL}/vykup-auta`, priority: "0.6", changefreq: "monthly" },
-    { loc: `${SITE_URL}/kontakt`, priority: "0.5", changefreq: "yearly" },
-    { loc: `${SITE_URL}/blog`, priority: "0.8", changefreq: "weekly" },
-    ...(dynamic ?? (await getDynamicPages())).map((p) => ({ loc: p.meta.canonical, priority: p.priority, changefreq: p.changefreq })),
+    ...Object.values(ROUTE_META).filter((m) => !m.robots).map((m) => ({ loc: m.canonical, lastmod: CONTENT_UPDATED as string | undefined })),
+    ...(dynamic ?? (await getDynamicPages())).map((p) => ({ loc: p.meta.canonical, lastmod: p.lastmod })),
   ];
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-    urls
-      .map(
-        (u) =>
-          `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n` +
-          `    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
-      )
-      .join("\n") +
+    urls.map((u) => `  <url>\n    <loc>${u.loc}</loc>\n${u.lastmod ? `    <lastmod>${u.lastmod}</lastmod>\n` : ""}  </url>`).join("\n") +
     `\n</urlset>\n`
   );
+}
+
+/** Místa ve veřejném textu, kde zůstal výraz zakázaný právníky (adresy stránek jsou povolená výjimka). */
+export function forbiddenMatches(html: string): string[] {
+  const text = html.replace(/(?:https:\/\/www\.aufinauto\.cz)?\/(?:blog\/)?aut[ao]-na-splatky-[a-z-]+/g, "");
+  const re = new RegExp(FORBIDDEN_WORDS.source, "gi");
+  return [...text.matchAll(re)].map((m) => text.slice(Math.max(0, m.index! - 40), m.index! + 40).replace(/\s+/g, " "));
 }

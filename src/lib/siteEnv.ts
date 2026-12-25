@@ -28,8 +28,3 @@ export function isProductionHost(host?: string | null): boolean {
 export const IS_PREVIEW =
   typeof window === "undefined" ? true : !isProductionHost(window.location.hostname);
 
-/**
- * Maintenance režim – zobrazí banner a deaktivuje formuláře.
- * Pro obnovení plné funkčnosti změň na false a pushni.
- */
-export const MAINTENANCE_MODE = true;

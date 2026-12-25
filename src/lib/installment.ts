@@ -2,7 +2,7 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
  *
- * Výpočty podmínek splátkového vozu. Nic se nedopočítává odhadem:
+ * Výpočty podmínek pronájmu vozu. Nic se nedopočítává odhadem:
  * celková částka se zobrazí jen tehdy, když má vůz vyplněnou délku nájmu.
  */
 
@@ -25,7 +25,7 @@ export interface InstallmentTerms {
   isFrom: boolean;
   termMonths: number | null;
   buyoutPrice: number | null;
-  /** Počáteční platba + nájemné za celou dobu (+ odkupní platba, je-li zadaná). null = chybí údaje. */
+  /** Počáteční platba + nájemné za celou dobu (+ závěrečná platba, je-li zadaná). null = chybí údaje. */
   total: number | null;
 }
 

@@ -36,15 +36,20 @@ service cloud.firestore {
         && data.image is string && data.image.size() <= 1500000;
     }
 
-    // Inquiry validation
+    // Poptávka z webu – jen známá pole, rozumné délky a čas serveru (ochrana proti zneužití).
+    // E-mail je nepovinný (prázdný text).
     function isValidInquiry(data) {
-      return data.keys().hasAll(['name', 'email', 'phone', 'createdAt'])
-        && data.name is string && data.name.size() <= 300
-        && data.email is string && data.email.size() <= 300
-        && data.phone is string && data.phone.size() <= 50
-        && (data.car == null || (data.car is string && data.car.size() <= 300))
-        && (data.message == null || (data.message is string && data.message.size() <= 5000))
-        && (data.createdAt == request.time || data.createdAt is timestamp);
+      return data.keys().hasAll(['type', 'name', 'phone', 'createdAt'])
+        && data.keys().hasOnly(['type', 'name', 'email', 'phone', 'car', 'message', 'details', 'photoCount', 'createdAt'])
+        && data.type in ['installment', 'cash', 'buyout', 'contact']
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 200
+        && data.phone is string && data.phone.size() >= 9 && data.phone.size() <= 40
+        && data.get('email', '') is string && data.get('email', '').size() <= 200
+        && data.get('car', '') is string && data.get('car', '').size() <= 300
+        && data.get('message', '') is string && data.get('message', '').size() <= 5000
+        && data.get('details', {}) is map && data.get('details', {}).size() <= 15
+        && data.get('photoCount', 0) is int && data.get('photoCount', 0) <= 20
+        && data.createdAt == request.time;
     }
 
     match /cars/{carId} {
@@ -52,7 +57,7 @@ service cloud.firestore {
       allow write, delete: if isAdmin();
     }
 
-    // V2: samostatný sklad „Auta k prodeji“ (oddělený od splátkových `cars`).
+    // V2: samostatný sklad „Auta k prodeji“ (oddělený od aut k pronájmu `cars`).
     // POZOR: platí až po nasazení pravidel (firebase deploy --only firestore:rules).
     match /saleCars/{carId} {
       allow read: if true;
@@ -61,14 +66,18 @@ service cloud.firestore {
 
     // V2: fotky z výkupu – každá jako samostatný dokument navázaný na poptávku.
     match /inquiryPhotos/{photoId} {
-      allow create: if request.resource.data.inquiryId is string
+      allow create: if request.resource.data.keys().hasOnly(['inquiryId', 'index', 'data', 'createdAt'])
+        && request.resource.data.inquiryId is string && request.resource.data.inquiryId.size() <= 40
+        && exists(/databases/$(database)/documents/inquiries/$(request.resource.data.inquiryId))
+        && request.resource.data.index is int && request.resource.data.index >= 0 && request.resource.data.index < 20
         && request.resource.data.data is string
-        && request.resource.data.data.size() < 900000;
+        && request.resource.data.data.size() < 900000
+        && request.resource.data.createdAt == request.time;
       allow read, delete: if isAdmin();
     }
 
     match /inquiries/{inquiryId} {
-      allow create: if true; // Validation handled by isValidInquiry usually, but allow creating for now to debug
+      allow create: if isValidInquiry(request.resource.data);
       allow read, update, delete: if isAdmin();
     }
 

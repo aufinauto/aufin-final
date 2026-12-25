@@ -10,12 +10,12 @@ import React, { useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { ChevronRight } from "lucide-react";
 import { SITE_URL } from "../lib/siteEnv";
-import { submitLead } from "../lib/leads";
-import { SiteHeader, SiteFooter, WhatsAppButton, ConsentCheckbox, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, EMAIL, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
+import { isBot, submitLead } from "../lib/leads";
+import { SiteHeader, SiteFooter, WhatsAppButton, PrivacyNote, HoneypotField, PHONE_INPUT, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, EMAIL, ContactCards } from "./site/Chrome";
 
 const TITLE = "Kontakt | AUFIN AUTO";
 const DESCRIPTION =
-  "Kontaktujte AUFIN AUTO – auta na splátky bez registru, auta k prodeji a výkup aut. Zavolejte, napište na WhatsApp nebo vyplňte krátký formulář.";
+  "Kontaktujte AUFIN AUTO: auta bez registru, auta k prodeji a výkup aut. Zavolejte, napište na WhatsApp nebo vyplňte krátký formulář.";
 const CANONICAL = `${SITE_URL}/kontakt`;
 
 const EMPTY = { name: "", phone: "", email: "", message: "" };
@@ -28,12 +28,12 @@ export default function ContactPage() {
   const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm({ ...form, [k]: e.target.value });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (MAINTENANCE_MODE) return;
+    if (isBot(e.currentTarget)) return setSubmitted({ preview: false });
     setSubmitting(true);
     try {
-      const result = await submitLead({ type: "contact", ...form, car: "", details: { Zdroj: "Stránka Kontakt" } });
+      const result = await submitLead({ type: "contact", ...form, car: "" });
       setSubmitted(result);
       setForm(EMPTY);
     } catch (err) {
@@ -83,7 +83,6 @@ export default function ContactPage() {
       </Helmet>
 
       <SiteHeader active="kontakt" />
-      <MaintenanceBanner />
 
       {/* Krátká stránka – obsah vyplní volnou výšku, aby patička zůstala dole */}
       <main className="flex-1 flex items-center">
@@ -102,6 +101,7 @@ export default function ContactPage() {
                 </SubmitSuccess>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
+                  <HoneypotField />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label htmlFor="k-name" className="field-label">Jméno a příjmení</label>
@@ -109,11 +109,11 @@ export default function ContactPage() {
                     </div>
                     <div>
                       <label htmlFor="k-phone" className="field-label">Telefon</label>
-                      <input id="k-phone" type="tel" required autoComplete="tel" placeholder="+420 123 456 789" className="field" value={form.phone} onChange={set("phone")} />
+                      <input id="k-phone" {...PHONE_INPUT} className="field" value={form.phone} onChange={set("phone")} />
                     </div>
                     <div className="sm:col-span-2">
-                      <label htmlFor="k-email" className="field-label">E-mail</label>
-                      <input id="k-email" type="email" required autoComplete="email" placeholder="jan.novak@email.cz" className="field" value={form.email} onChange={set("email")} />
+                      <label htmlFor="k-email" className="field-label">E-mail <span className="font-normal text-ink/50">(volitelné)</span></label>
+                      <input id="k-email" type="email" autoComplete="email" placeholder="jan.novak@email.cz" className="field" value={form.email} onChange={set("email")} />
                     </div>
                   </div>
                   <div>
@@ -121,11 +121,10 @@ export default function ContactPage() {
                     <textarea id="k-message" rows={4} placeholder="S čím vám můžeme pomoci?" className="field resize-none" value={form.message} onChange={set("message")} />
                   </div>
 
-                  <ConsentCheckbox id="k-privacy" />
-
-                  <button type="submit" disabled={submitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
-                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat zprávu <ChevronRight className="w-5 h-5" /></>}
+                  <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
+                    {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat zprávu <ChevronRight className="w-5 h-5" /></>}
                   </button>
+                  <PrivacyNote />
                 </form>
               )}
             </div>

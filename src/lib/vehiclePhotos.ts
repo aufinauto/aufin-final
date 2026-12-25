@@ -1,5 +1,5 @@
 /**
- * Fotky vozů (auta na splátky i k prodeji) – každá fotka je samostatný dokument
+ * Fotky vozů (auta k pronájmu i k prodeji) – každá fotka je samostatný dokument
  * v kolekci `vehiclePhotos` (limit Firestore je 1 MB na dokument, ne na auto).
  * Auto si drží jen seřazený seznam `photoIds`; první fotka je hlavní.
  *

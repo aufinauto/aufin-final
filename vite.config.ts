@@ -1,15 +1,11 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig} from 'vite';
 
-export default defineConfig(({mode}) => {
-  const env = loadEnv(mode, '.', '');
+export default defineConfig(({isSsrBuild}) => {
   return {
     plugins: [react(), tailwindcss()],
-    define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
@@ -20,19 +16,11 @@ export default defineConfig(({mode}) => {
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
     },
-    build: {
-      // Code-splitting: oddělíme těžké knihovny do vlastních chunků,
-      // aby se na první návštěvě nestahoval celý bundle najednou.
-      rollupOptions: {
-        output: {
-          manualChunks: {
-            firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            motion: ['motion', 'motion/react'],
-            icons: ['lucide-react'],
-            emailjs: ['@emailjs/browser'],
-          },
-        },
-      },
+    // Vykreslení stránek do HTML při buildu (src/entry-server.tsx) – knihovna nemá korektní ESM pro Node.
+    ssr: { noExternal: ['react-helmet-async'] },
+    build: isSsrBuild ? { copyPublicDir: false } : {
+      // Rozdělení kódu řeší dynamické importy (stránky, Firebase, administrace) – ručně se neskládá,
+      // jinak by se velké knihovny stahovaly i tam, kde nejsou potřeba.
       chunkSizeWarningLimit: 700,
     },
   };

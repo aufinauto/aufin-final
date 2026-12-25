@@ -21,7 +21,7 @@ export interface Car {
   photoIds?: string[];
   /** Délka nájmu v měsících – bez ní se celková částka nezobrazuje. */
   termMonths?: number;
-  /** Závěrečná odkupní platba (Kč), pokud ji smlouva má. */
+  /** Závěrečná platba (Kč), pokud ji smlouva má. */
   buyoutPrice?: number;
   isVisible?: boolean;
   isComingSoon?: boolean;
@@ -68,7 +68,7 @@ export type InquiryType = 'installment' | 'cash' | 'buyout' | 'contact';
 
 export interface Inquiry {
   id: string;
-  /** Chybí u starších poptávek = splátky. */
+  /** Chybí u starších poptávek = pronájem. */
   type?: InquiryType;
   details?: Record<string, string>;
   /** Starší poptávky: fotky přímo v dokumentu. Nové: počet fotek v kolekci inquiryPhotos. */

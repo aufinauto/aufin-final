@@ -650,7 +650,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
             className={`pb-4 px-3 md:px-2 text-xs md:text-sm font-bold tracking-widest uppercase transition-all relative whitespace-nowrap ${activeTab === 'cars' ? 'text-gold' : 'text-white/40 hover:text-white'}`}
           >
             <div className="flex items-center gap-1 md:gap-2">
-              <CarIcon className="w-4 h-4" /> <span>Vozidla (splátky)</span>
+              <CarIcon className="w-4 h-4" /> <span>Vozidla (pronájem)</span>
             </div>
             {activeTab === 'cars' && <motion.div layoutId="tab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-gold" />}
           </button>
@@ -852,7 +852,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                     <div className="flex flex-col sm:flex-row gap-4">
                         <div className="flex-1 bg-black/40 rounded-2xl p-6 border border-white/5">
                             <div className="text-[10px] uppercase tracking-widest text-white/30 font-bold mb-1">Email klienta</div>
-                            <div className="text-lg font-bold text-gold">{inq.email}</div>
+                            <div className="text-lg font-bold text-gold">{inq.email || "—"}</div>
                         </div>
                         <div className="flex-1 bg-black/40 rounded-2xl p-6 border border-white/5">
                             <div className="text-[10px] uppercase tracking-widest text-white/30 font-bold mb-1">Telefon klienta</div>
@@ -1048,7 +1048,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                           type="text"
                           className="flex-1 bg-black border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-gold text-sm font-mono"
                           value={postForm.slug || ''}
-                          placeholder="auto-na-splatky-tipy"
+                          placeholder="auto-bez-registru-tipy"
                           onChange={e => setPostForm({ ...postForm, slug: e.target.value })}
                         />
                         <button
@@ -1065,7 +1065,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                         type="text"
                         className="w-full bg-black border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-gold text-sm"
                         value={postForm.keyword || ''}
-                        placeholder="např. auto na splátky podmínky"
+                        placeholder="např. auto bez registru podmínky"
                         onChange={e => setPostForm({ ...postForm, keyword: e.target.value })}
                       />
                     </div>
@@ -1222,7 +1222,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                         </div>
 
                         <div className="space-y-2">
-                            <label className="text-[10px] uppercase tracking-widest text-gold font-bold ml-1">Měsíční splátka</label>
+                            <label className="text-[10px] uppercase tracking-widest text-gold font-bold ml-1">Měsíční nájemné</label>
                             <div className="relative">
                                 <input
                                     type="text"
@@ -1245,7 +1245,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                             />
                         </div>
                         <div className="space-y-2">
-                            <label className="text-[10px] uppercase tracking-widest text-gold font-bold ml-1">Odkupní platba na konci (Kč)</label>
+                            <label className="text-[10px] uppercase tracking-widest text-gold font-bold ml-1">Závěrečná platba na konci (Kč)</label>
                             <input
                                 type="number"
                                 min={0}
@@ -1345,7 +1345,7 @@ export default function AdminDashboard({ onClose }: { onClose: () => void }) {
                             type="text" 
                             className="w-full bg-black border border-white/10 rounded-xl px-4 py-3 outline-none focus:border-gold text-sm"
                             value={editForm.seo?.title || ''}
-                            placeholder="Např. Škoda Octavia na splátky bez registru | AUFIN AUTO"
+                            placeholder="Nechte prázdné – titulek se vytvoří z názvu a roku vozu"
                             onChange={e => setEditForm({
                               ...editForm, 
                               seo: { ...editForm.seo, title: e.target.value } 

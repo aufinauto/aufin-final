@@ -1,53 +1,39 @@
 # AUFIN AUTO V2 – nasazení
 
-> Stav k 5. 10. 2026. V2 **zatím nikde nasazená** – běží jen lokálně (`PORT=3002 npx tsx server.ts`).
-> Živý web www.aufinauto.cz běží na **Vercelu jako statický web** (bez Node serveru).
+> Stav k 25. 12. 2026 (relaunch). Web běží na **Vercelu jako statický web**, nasazuje se z GitHubu (větev main).
 
-## Co V2 přináší
+## Před nasazením relaunche (jednorázově)
 
-- Stránky: hlavní (auta na splátky), `/auta-k-prodeji` (samostatný sklad `saleCars`), `/vykup-auta` (formulář s fotkami), `/kontakt`, 3 landing pages, blog, GDPR, 404.
-- Všechny formuláře → Firestore `inquiries` + EmailJS + Telegram + GA (stejně jako dosud), typ poptávky: Na splátky / Auta k prodeji / Výkup auta / Obecný dotaz.
-- Poctivé texty k počáteční platbě („bez akontace“ už neslibuje odjezd bez platby).
-- **Oprava SEO pro Vercel:** na současném webu vrací všechny podstránky při přímém otevření **HTTP 404** (landing pages, blog, GDPR, robots.txt) a sitemap obsahuje neexistující URL. V2 při buildu vytvoří pro každou stránku vlastní HTML se správným title/description/canonical (`scripts/prerender.ts`), `404.html`, `robots.txt` a aktuální `sitemap.xml`. Nastavení je ve `vercel.json`.
+1. **Nový Telegram token.** V Telegramu otevřít `@BotFather` → `/mybots` → vybrat bota → *API Token* → *Revoke current token*. Starý token okamžitě přestane platit.
+2. **Vercel → Settings → Environment Variables** (Production): `TELEGRAM_BOT_TOKEN` = nový token, `TELEGRAM_CHAT_ID` = ID chatu. Nikam jinam (ani do kódu, ani do chatu) token nedávat.
+3. **Firebase konzole → Firestore → databáze `ai-studio-…` → Rules:** vložit obsah `firestore.rules` a publikovat.
+4. **Právník** schválí odpověď „Co se stane s vozidlem po skončení sjednané doby?“ (`src/faqs.ts`) a stránku `/ochrana-osobnich-udaju`.
 
-## Publikování obsahu (auta, auta k prodeji, články)
+## Nasazení
 
-Návštěvníci **nečtou Firestore** – auta a články se při buildu uloží do webu (`dist/data/*.json`, fotky jako soubory `dist/img/*`). Změny z administrace se proto na web dostanou až tlačítkem **„Publikovat změny na web“** v administraci (spustí nový build na Vercelu, 1–3 min).
+1. `npm run build` → `npm run check:release` (musí skončit „Vše v pořádku“). Kontrola projde všechny stránky: obsah v HTML, unikátní meta a H1, odkazy, zakázané výrazy, tokeny, sitemap.
+2. Push na GitHub → Vercel nasadí sám.
+3. `npm run check:release -- https://www.aufinauto.cz` – ověří živý web (200 / 404 / 410, indexovatelnost).
+4. Jedna skutečná poptávka z každého typu formuláře (pronájem, prodej, výkup, kontakt) → zkontrolovat e-mail, Telegram, administraci.
+5. Search Console: znovu odeslat sitemap, požádat o indexaci hlavních stránek.
+6. Problém? Ve Vercelu *Instant Rollback*.
 
-- Tlačítko používá **Deploy Hook** z Vercelu (Settings → Git → Deploy Hooks). Adresa se vloží v administraci přes ozubené kolečko u tlačítka a uloží do Firestore `settings/site` (čte jen admin).
-- Když se při buildu nepodaří načíst auta z Firestore, **build skončí chybou** a na webu zůstane předchozí verze (nenasadí se web bez nabídky). Stačí nasazení zopakovat.
-- Administrace dál čte a zapisuje Firestore přímo (poptávky jen posledních 100).
-- **Fotky vozů** (splátky i k prodeji): až 25 na auto, každá jako samostatný dokument v kolekci `vehiclePhotos` (limit 1 MB platí na fotku, ne na auto). Auto drží pořadí v `photoIds` (první = hlavní) a malý náhled v `image`. Starší auta s fotkami v dokumentu fungují dál a při dalším uložení se převedou.
+## Jak web funguje
 
-## Ochrana náhledu (automatická, podle domény)
+- **Obsah v HTML:** `npm run build` = `vite build` → `vite build --ssr` (`src/entry-server.tsx`) → `scripts/prerender.ts`. Ten načte auta a články z Firestore, převede fotky na WebP a každou stránku uloží jako hotové HTML. Prohlížeč na něj jen naváže (`src/main.tsx`).
+- **Změny z administrace** se na web dostanou tlačítkem „Publikovat změny na web“ (Deploy Hook).
+- **Denní limit databáze:** stažení všech fotek jedním buildem spotřebuje velkou část denního limitu. Fotky se proto po prvním stažení drží v `node_modules/.cache/aufin-photos` (Vercel ji mezi buildy zachovává) a stahují se jen nové. Když je limit vyčerpaný, build záměrně skončí chybou a běží předchozí verze. Limit se obnovuje kolem 9:00 → *Redeploy*.
+- **Poptávky:** Firestore + e-mail (EmailJS) + Telegram (`api/lead.ts`). Kanály jsou nezávislé, výpadek jednoho poptávku neztratí.
+- **Google Analytics** se spustí až po souhlasu (`src/lib/analytics.ts`). Události: `generate_lead`, `click_phone`, `click_whatsapp`, `click_email`.
+- **Odstraněný článek** `/blog/kupni-smlouva-…` vrací 410 (`api/gone.ts`, `vercel.json`).
+- **SEO texty aut** v administraci nechávejte prázdné – vytvoří se z názvu, roku a ceny. Texty se zakázanými výrazy web ignoruje, u popisu vozu na ně build upozorní.
 
-| | aufinauto.cz / www.aufinauto.cz | jiná doména (localhost, *.vercel.app) |
-|---|---|---|
-| robots meta | index, follow | noindex, nofollow (skript v `index.html`) |
-| `X-Robots-Tag` | – | noindex, nofollow (`vercel.json`, `missing host`) |
-| Formuláře | odesílají | **nic neodesílají** |
-| Google Analytics | běží | vypnuto |
-| Administrace | funguje | vypnutá |
+## Zakázané výrazy
 
-## Postup nasazení
+Podle právníků nesmí být ve veřejných textech „splátky“ a „odkup“ (ani jiné tvary). Povolená výjimka jsou historické adresy stránek. Hlídá `npm run check:release`, vzor je v `src/lib/rentCars.ts` (`FORBIDDEN_WORDS`).
 
-1. **Firestore pravidla** (Firebase konzole → Firestore → databáze `ai-studio-…` → Security): bloky `saleCars`, `inquiryPhotos`, `settings`, `posts` (nasazeno 6. 10. 2026) a `vehiclePhotos` (fotky vozů) podle `firestore.rules`.
-2. `npm run build` → `npm run check:release` (musí skončit „Vše v pořádku“).
-3. **Nejdřív náhledové nasazení na Vercelu** (ne produkce) a na jeho adrese *.vercel.app zkontrolovat:
-   - `/kontakt`, `/vykup-auta`, `/blog/auto-na-splatky-podminky` → stránka se načte (ne 404),
-   - `/neexistuje` → stránka 404,
-   - hlavička `X-Robots-Tag: noindex` je přítomna (náhled se neindexuje), formuláře nic neodešlou.
-4. **Povýšit na produkci** (Promote to Production).
-5. `npm run check:release -- https://www.aufinauto.cz` – ověří, že živé stránky jsou indexovatelné (HTTP 200, bez noindex).
-6. **Jedna skutečná testovací poptávka z každého formuláře** (hlavní, auta k prodeji, výkup s fotkou, kontakt) – zkontrolovat e-mail, Telegram a administraci, pak testy smazat.
-7. Search Console: odeslat `https://www.aufinauto.cz/sitemap.xml`, požádat o indexaci nových stránek, za 2–4 týdny zkontrolovat pozice.
-8. Návrat zpět v případě problému: ve Vercelu „Instant Rollback“ na předchozí nasazení.
+## Náhled (localhost, *.vercel.app)
 
-## Poznámky
-
-- **Firestore – denní limit čtení (free tier) se opakovaně vyčerpává** (naposledy 5. 10. 2026) → nabídka aut se návštěvníkům nenačte. Doporučeno přepnout projekt na tarif Blaze s rozpočtovým upozorněním (čtení stojí zlomky haléřů). Detaily vozů se do sitemap/prerenderu přidají jen při buildu s dostupným Firestore; vozy přidané později se do sitemap dostanou dalším nasazením (stránky samotné fungují vždy).
-- Token Telegram bota je v kódu prohlížeče (`src/lib/leads.ts`) – doporučeno přesunout na server a token vyměnit.
-- Pravidla `inquiries` povolují zápis komukoli bez validace (`allow create: if true`) – stejné jako dnes.
-- Google Analytics se načítá bez souhlasu (jako dosud), cookie lišta je jen informační – právní riziko je na rozhodnutí majitele.
-- Odpovědi v FAQ a sliby („do 30 minut“, „peníze ten samý den“, výkup aut na úvěr/leasing) – musí odpovídat skutečné praxi.
-- `server.ts` se na Vercelu nepoužívá (slouží pro lokální náhled); SEO data sdílí s buildem přes `seo.ts`.
+Podle domény automaticky: noindex, formuláře nic neodesílají, Analytics i administrace vypnuté.
+Hotový web lokálně: `npm run build`, potom `NODE_ENV=production PORT=3006 npx tsx server.ts`.
+Bez čtení databáze: `SITE_DATA_JSON=data.json npm run build`.

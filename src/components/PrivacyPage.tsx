@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-4">
           Ochrana osobních údajů
         </h1>
-        <p className="text-ink/60 mb-10">Účinné od 15. 5. 2026</p>
+        <p className="text-ink/60 mb-10">Účinné od 25. 12. 2026</p>
 
         <div className="space-y-10 text-ink/80 leading-relaxed">
           <section>
@@ -49,7 +49,8 @@ export default function PrivacyPage() {
               Prostřednictvím kontaktního formuláře na tomto webu zpracováváme tyto údaje, které nám sami
               poskytnete: jméno a příjmení, e-mailovou adresu, telefonní číslo, údaj o voze, o který máte
               zájem, a text vaší zprávy. U poptávky výkupu vozu dále údaje o nabízeném voze (značka a model,
-              rok výroby, nájezd, očekávaná cena) a fotografie, které k poptávce přiložíte.
+              rok výroby, nájezd, představa o ceně, případně VIN) a fotografie, pokud nám je pošlete. E-mail je nepovinný. K poptávce
+              ukládáme také stránku, ze které byla odeslána, a obecný zdroj návštěvy (například název vyhledávače).
             </p>
           </section>
 
@@ -57,8 +58,9 @@ export default function PrivacyPage() {
             <h2 className="text-2xl font-bold text-ink mb-3">3. Účel a právní základ zpracování</h2>
             <p>
               Údaje zpracováváme výhradně za účelem zpětného kontaktování s nezávaznou nabídkou a vyřízení
-              vaší poptávky. Právním základem je váš souhlas udělený odesláním formuláře (čl. 6 odst. 1 písm. a
-              GDPR), případně jednání o uzavření smlouvy (čl. 6 odst. 1 písm. b GDPR).
+              vaší poptávky. Právním základem je jednání o uzavření smlouvy na vaši žádost (čl. 6 odst. 1
+              písm. b GDPR), u obecných dotazů náš oprávněný zájem vám odpovědět (čl. 6 odst. 1 písm. f GDPR).
+              Souhlas k tomu není potřeba. Na základě souhlasu používáme jen analytické cookies (viz bod 7).
             </p>
           </section>
 
@@ -74,8 +76,14 @@ export default function PrivacyPage() {
             <h2 className="text-2xl font-bold text-ink mb-3">5. Příjemci a zpracovatelé</h2>
             <p>
               Údaje z formuláře jsou ukládány v cloudové databázi Google Firebase (Google Ireland Limited),
-              která vystupuje jako zpracovatel. Údaje nepředáváme dalším třetím stranám pro marketingové
-              účely a neprodáváme je.
+              která vystupuje jako zpracovatel. Provoz webu zajišťuje hosting Vercel. Abychom se o poptávce
+              dozvěděli hned, předáváme její obsah službě EmailJS, která nám ji doručí e-mailem, a službě
+              Telegram, přes kterou dostáváme upozornění do telefonu. Pokud nám napíšete přes WhatsApp, řídí se
+              zpracování také podmínkami této služby.
+            </p>
+            <p className="mt-3">
+              Některé z těchto služeb mohou údaje zpracovávat i mimo Evropskou unii. Údaje nepředáváme dalším
+              stranám pro marketingové účely a neprodáváme je.
             </p>
           </section>
 
@@ -83,8 +91,7 @@ export default function PrivacyPage() {
             <h2 className="text-2xl font-bold text-ink mb-3">6. Vaše práva</h2>
             <p>
               Máte právo na přístup ke svým údajům, jejich opravu nebo výmaz, na omezení zpracování, vznesení
-              námitky a na přenositelnost údajů. Souhlas se zpracováním můžete kdykoli odvolat zasláním
-              e-mailu na aufin.auto@gmail.com. Rovněž máte právo podat stížnost u Úřadu pro ochranu osobních
+              námitky a na přenositelnost údajů. Svá práva uplatníte e-mailem na aufin.auto@gmail.com. Rovněž máte právo podat stížnost u Úřadu pro ochranu osobních
               údajů (uoou.gov.cz).
             </p>
           </section>
@@ -92,9 +99,13 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-2xl font-bold text-ink mb-3">7. Cookies a analytika</h2>
             <p>
-              Web používá nezbytné technické cookies pro svůj provoz. Pro měření návštěvnosti používáme
-              Google Analytics (Google Ireland Ltd.), který při návštěvě webu ukládá analytické cookies.
-              Cookies můžete kdykoli smazat nebo zablokovat v nastavení svého prohlížeče.
+              Google Analytics (Google Ireland Limited) spouštíme jen tehdy, když k tomu dáte souhlas v liště
+              cookies. Bez souhlasu se měření nespustí a žádné analytické cookies se neuloží. Vaši volbu si
+              pamatujeme v prohlížeči nejdéle 180 dní. Do statistik neposíláme vaše jméno, telefon, e-mail ani
+              text zprávy.
+            </p>
+            <p className="mt-3">
+              Souhlas můžete kdykoli změnit nebo odvolat odkazem „Cookies“ v patičce webu.
             </p>
           </section>
         </div>

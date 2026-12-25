@@ -6,16 +6,17 @@
  * (galerie, parametry, cena, poptávka). Data z Firestore `saleCars`.
  */
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Helmet } from "react-helmet-async";
-import { ArrowLeft, ArrowRight, BadgeCheck, Calendar, CarFront, ChevronLeft, ChevronRight, Fuel, Gauge, Palette, Phone, RefreshCw, Settings, ShieldCheck, Wrench, Zap } from "lucide-react";
-import { loadPublished } from "../lib/siteData";
+import { ArrowLeft, ArrowRight, BadgeCheck, Calendar, CarFront, Fuel, Gauge, Palette, Phone, RefreshCw, Settings, ShieldCheck, Wrench, Zap } from "lucide-react";
+import { initialData, loadPublished } from "../lib/siteData";
 import { SITE_URL } from "../lib/siteEnv";
-import { submitLead } from "../lib/leads";
+import { isBot, submitLead } from "../lib/leads";
 import { formatCzk } from "../lib/installment";
 import { SALE_BASE_PATH, formatKm, saleCarPath, saleCarSlug } from "../lib/saleCars";
 import type { SaleCar } from "../types";
-import { SiteHeader, SiteFooter, WhatsAppButton, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, ContactCards, MaintenanceBanner, MAINTENANCE_MODE } from "./site/Chrome";
+import CarGallery from "./CarGallery";
+import { SiteHeader, SiteFooter, WhatsAppButton, PrivacyNote, HoneypotField, PHONE_INPUT, SubmitSuccess, SUBMIT_ERROR, PHONE_DISPLAY, PHONE_HREF, ContactCards } from "./site/Chrome";
 
 const EMPTY = { name: "", phone: "", email: "", message: "" };
 
@@ -51,10 +52,10 @@ function EquipmentList({ text }: { text: string }) {
 }
 
 export default function SaleCarDetailPage({ slug }: { slug: string }) {
-  const [car, setCar] = useState<SaleCar | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
-  const [active, setActive] = useState(0);
-  const touchX = useRef<number | null>(null);
+  const inline = initialData<SaleCar>("saleCars");
+  const find = (all: SaleCar[]) => all.find((c) => c.isVisible !== false && saleCarSlug(c) === slug) ?? null;
+  const [car, setCar] = useState<SaleCar | null>(() => (inline ? find(inline) : null));
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "error">(() => (!inline ? "loading" : find(inline) ? "ready" : "missing"));
   const [form, setForm] = useState(EMPTY);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState<null | { preview: boolean }>(null);
@@ -63,8 +64,8 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
     // Publikovaná data ze souboru /data/sale-cars.json (bez čtení Firestore), viz lib/siteData.ts.
     loadPublished<SaleCar>("saleCars")
       .then((all) => {
-        const found = all.find((c) => c.isVisible !== false && saleCarSlug(c) === slug);
-        setCar(found ?? null);
+        const found = find(all);
+        setCar(found);
         setState(found ? "ready" : "missing");
       })
       .catch((err) => {
@@ -73,9 +74,10 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
       });
   }, [slug]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!car || MAINTENANCE_MODE) return;
+    if (!car) return;
+    if (isBot(e.currentTarget)) return setSubmitted({ preview: false });
     setSubmitting(true);
     try {
       const result = await submitLead({
@@ -99,21 +101,9 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
 
   const canonical = car ? `${SITE_URL}${saleCarPath(car)}` : `${SITE_URL}${SALE_BASE_PATH}/${slug}`;
   const images = car ? [...new Set([car.image, ...(car.gallery || [])].filter(Boolean))] : [];
-  const go = (dir: 1 | -1) => setActive((i) => (images.length ? (i + dir + images.length) % images.length : 0));
-
-  // Šipky na klávesnici přepínají fotky (jen když se nepíše do formuláře).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest("input, textarea, select")) return;
-      if (e.key === "ArrowRight") go(1);
-      if (e.key === "ArrowLeft") go(-1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
 
   const summary = car
-    ? [car.details?.year, formatKm(car.details?.mileage), car.details?.fuel, car.details?.transmission].filter(Boolean).join(" · ")
+    ? [car.details?.engine, car.details?.year, formatKm(car.details?.mileage), car.details?.fuel].filter(Boolean).join(" · ")
     : "";
   const title = car ? `${car.name}${car.details?.year ? ` (${car.details.year})` : ""} na prodej | AUFIN AUTO` : "Auto k prodeji | AUFIN AUTO";
   const description = car
@@ -125,7 +115,7 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
     "@type": "Car",
     name: car.name,
     brand: { "@type": "Brand", name: car.brand },
-    image: images,
+    image: images.map((src) => (src.startsWith("/") ? `${SITE_URL}${src}` : src)),
     url: canonical,
     ...(car.details?.year ? { vehicleModelDate: car.details.year } : {}),
     ...(car.details?.fuel ? { fuelType: car.details.fuel } : {}),
@@ -182,14 +172,13 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
         <meta property="og:title" content={title} />
         <meta property="og:description" content={description} />
         <meta property="og:url" content={canonical} />
-        <meta property="og:type" content="product" />
-        {images[0] && <meta property="og:image" content={images[0]} />}
+        <meta property="og:type" content="website" />
+        {images[0]?.startsWith("/") && <meta property="og:image" content={`${SITE_URL}${images[0]}`} />}
         {schema && <script type="application/ld+json">{JSON.stringify(schema)}</script>}
         <script type="application/ld+json">{JSON.stringify(breadcrumbSchema)}</script>
       </Helmet>
 
       <SiteHeader active="hotove" />
-      <MaintenanceBanner />
 
       <main className="flex-1">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 md:pt-10">
@@ -229,55 +218,7 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
             <section className="max-w-7xl mx-auto px-4 sm:px-6 pb-12 grid lg:grid-cols-[1.4fr_1fr] gap-8 lg:gap-x-10 lg:items-start">
               {/* Galerie */}
               <div className="min-w-0 order-1 lg:order-none lg:col-start-1 lg:row-start-1">
-                <div
-                  className="relative aspect-[4/3] rounded-3xl overflow-hidden bg-sand border border-line group touch-pan-y select-none"
-                  onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
-                  onTouchEnd={(e) => {
-                    // Přejetí prstem doleva/doprava = další/předchozí fotka
-                    if (touchX.current === null) return;
-                    const dx = e.changedTouches[0].clientX - touchX.current;
-                    touchX.current = null;
-                    if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
-                  }}
-                >
-                  {images[active] && (
-                    <img src={images[active]} alt={`${car.name} – fotka ${active + 1}`} className="w-full h-full object-cover" referrerPolicy="no-referrer" draggable={false} />
-                  )}
-                  {images.length > 1 && (
-                    <>
-                      <button type="button" onClick={() => go(-1)} aria-label="Předchozí fotka"
-                        className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 md:w-12 md:h-12 rounded-full bg-night/70 hover:bg-brand text-white hover:text-on-brand flex items-center justify-center backdrop-blur transition-colors">
-                        <ChevronLeft className="w-6 h-6" />
-                      </button>
-                      <button type="button" onClick={() => go(1)} aria-label="Další fotka"
-                        className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 md:w-12 md:h-12 rounded-full bg-night/70 hover:bg-brand text-white hover:text-on-brand flex items-center justify-center backdrop-blur transition-colors">
-                        <ChevronRight className="w-6 h-6" />
-                      </button>
-                    </>
-                  )}
-                  {car.isSold && <span className="absolute top-4 left-4 px-4 py-1.5 bg-night text-white text-sm font-bold uppercase rounded-full">Prodáno</span>}
-                  {images.length > 1 && (
-                    <span className="absolute bottom-4 right-4 px-3 py-1 rounded-full bg-night/80 text-white text-sm font-semibold">
-                      {active + 1} / {images.length}
-                    </span>
-                  )}
-                </div>
-                {images.length > 1 && (
-                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 mt-3">
-                    {images.map((src, i) => (
-                      <button
-                        key={src}
-                        type="button"
-                        onClick={() => setActive(i)}
-                        aria-label={`Zobrazit fotku ${i + 1}`}
-                        aria-current={i === active}
-                        className={`aspect-[4/3] rounded-xl overflow-hidden border-2 transition-colors ${i === active ? "border-brand" : "border-transparent hover:border-line"}`}
-                      >
-                        <img src={src} alt="" loading="lazy" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <CarGallery images={images} name={car.name} badge={car.isSold ? "Prodáno" : undefined} />
               </div>
 
               {/* Parametry, výbava, popis – na mobilu až pod cenou */}
@@ -313,33 +254,38 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
               </div>
 
               {/* Cena a akce – na počítači drží při posouvání na místě */}
-              <aside className="order-2 lg:order-none lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-start lg:sticky lg:top-28 bg-card rounded-3xl border border-line p-5 sm:p-7 shadow-sm">
-                <div className="text-brand-deep font-bold text-xs uppercase tracking-wider mb-2">Auto k prodeji</div>
-                <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight mb-2">{car.name}</h1>
-                {summary && <p className="text-ink/60 mb-6">{summary}</p>}
-                <div className="rounded-2xl bg-brand-soft p-5 mb-6">
-                  <div className="text-sm text-ink/70">Cena</div>
-                  <div className="text-4xl font-extrabold whitespace-nowrap">{car.price ? formatCzk(car.price) : "Na dotaz"}</div>
+              {/* Na mobilu je název nad fotkami a cena pod nimi, na počítači je obojí v jednom panelu vpravo. */}
+              <aside className="contents lg:block lg:col-start-2 lg:row-start-1 lg:row-span-2 lg:self-start lg:sticky lg:top-28 lg:bg-card lg:rounded-3xl lg:border lg:border-line lg:p-7 lg:shadow-sm">
+                <div className="order-first lg:order-none min-w-0 -mb-3 lg:mb-6">
+                  <div className="text-brand-deep font-bold text-xs uppercase tracking-wider mb-2">Auto k prodeji</div>
+                  <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight mb-2">{car.name}</h1>
+                  {summary && <p className="text-ink/60">{summary}</p>}
                 </div>
-                {car.isSold ? (
-                  <div className="rounded-2xl border border-line p-4 mb-6 text-ink/75">
-                    Tento vůz je již prodaný. <a href={SALE_BASE_PATH} className="font-semibold text-brand-deep hover:underline">Podívejte se na aktuální nabídku</a>.
+                <div className="order-2 lg:order-none min-w-0 bg-card rounded-3xl border border-line p-5 sm:p-7 shadow-sm lg:bg-transparent lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none">
+                  <div className="rounded-2xl bg-brand-soft p-5 mb-6">
+                    <div className="text-sm text-ink/70">Cena</div>
+                    <div className="text-4xl font-extrabold whitespace-nowrap">{car.price ? formatCzk(car.price) : "Na dotaz"}</div>
                   </div>
-                ) : (
-                  <div className="grid gap-3 mb-6">
-                    <a href="#poptavka-vozu" className="btn-primary w-full text-lg">Mám zájem o tento vůz <ArrowRight className="w-5 h-5" /></a>
-                    <a href={PHONE_HREF} className="btn-secondary w-full"><Phone className="w-4 h-4" /> {PHONE_DISPLAY}</a>
-                  </div>
-                )}
-                <ul className="space-y-3 text-[15px]">
-                  <li className="flex items-center gap-3"><BadgeCheck className="w-5 h-5 text-brand-deep shrink-0" /> Prověřený vůz</li>
-                  <li className="flex items-center gap-3"><ShieldCheck className="w-5 h-5 text-brand-deep shrink-0" /> Pomůžeme se sjednáním pojištění</li>
-                  <li>
-                    <a href="/vykup-auta" className="flex items-center gap-3 hover:text-brand-deep">
-                      <RefreshCw className="w-5 h-5 text-brand-deep shrink-0" /> Možnost protiúčtu vašeho vozu <ArrowRight className="w-4 h-4" />
-                    </a>
-                  </li>
-                </ul>
+                  {car.isSold ? (
+                    <div className="rounded-2xl border border-line p-4 mb-6 text-ink/75">
+                      Tento vůz je již prodaný. <a href={SALE_BASE_PATH} className="font-semibold text-brand-deep hover:underline">Podívejte se na aktuální nabídku</a>.
+                    </div>
+                  ) : (
+                    <div className="grid gap-3 mb-6">
+                      <a href="#poptavka-vozu" className="btn-primary w-full text-lg">Mám zájem o tento vůz <ArrowRight className="w-5 h-5" /></a>
+                      <a href={PHONE_HREF} className="btn-secondary w-full"><Phone className="w-4 h-4" /> {PHONE_DISPLAY}</a>
+                    </div>
+                  )}
+                  <ul className="space-y-3 text-[15px]">
+                    <li className="flex items-center gap-3"><BadgeCheck className="w-5 h-5 text-brand-deep shrink-0" /> Prověřený vůz</li>
+                    <li className="flex items-center gap-3"><ShieldCheck className="w-5 h-5 text-brand-deep shrink-0" /> Pomůžeme se sjednáním pojištění</li>
+                    <li>
+                      <a href="/vykup-auta" className="flex items-center gap-3 hover:text-brand-deep">
+                        <RefreshCw className="w-5 h-5 text-brand-deep shrink-0" /> Možnost protiúčtu vašeho vozu <ArrowRight className="w-4 h-4" />
+                      </a>
+                    </li>
+                  </ul>
+                </div>
               </aside>
             </section>
 
@@ -359,6 +305,7 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
                       </SubmitSuccess>
                     ) : (
                       <form onSubmit={handleSubmit} className="space-y-5">
+                        <HoneypotField />
                         <div className="rounded-xl border border-line px-4 py-3 text-sm">
                           <span className="text-ink/60">Vůz:</span> <strong>{car.name}</strong>
                           {car.price ? <span className="text-ink/60"> · {formatCzk(car.price)}</span> : null}
@@ -370,11 +317,11 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
                           </div>
                           <div>
                             <label htmlFor="d-phone" className="field-label">Telefon</label>
-                            <input id="d-phone" type="tel" required autoComplete="tel" placeholder="+420 123 456 789" className="field" value={form.phone} onChange={set("phone")} />
+                            <input id="d-phone" {...PHONE_INPUT} className="field" value={form.phone} onChange={set("phone")} />
                           </div>
                           <div className="sm:col-span-2">
-                            <label htmlFor="d-email" className="field-label">E-mail</label>
-                            <input id="d-email" type="email" required autoComplete="email" placeholder="jan.novak@email.cz" className="field" value={form.email} onChange={set("email")} />
+                            <label htmlFor="d-email" className="field-label">E-mail <span className="font-normal text-ink/50">(volitelné)</span></label>
+                            <input id="d-email" type="email" autoComplete="email" placeholder="jan.novak@email.cz" className="field" value={form.email} onChange={set("email")} />
                           </div>
                         </div>
                         <div>
@@ -385,9 +332,10 @@ export default function SaleCarDetailPage({ slug }: { slug: string }) {
                           Odesláním formuláře berete na vědomí{" "}
                           <a href="/ochrana-osobnich-udaju" target="_blank" rel="noopener" className="text-brand-deep underline underline-offset-2">zásady ochrany osobních údajů</a>.
                         </p>
-                        <button type="submit" disabled={submitting || MAINTENANCE_MODE} className="btn-primary w-full text-lg disabled:opacity-50 disabled:cursor-not-allowed">
-                          {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : MAINTENANCE_MODE ? <>Formulář dočasně nedostupný</> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
+                        <button type="submit" disabled={submitting} className="btn-primary w-full text-lg">
+                          {submitting ? <span className="w-6 h-6 border-2 border-ink/20 border-t-ink rounded-full animate-spin" /> : <>Odeslat poptávku <ArrowRight className="w-5 h-5" /></>}
                         </button>
+                        <PrivacyNote />
                       </form>
                     )}
                   </div>
